@@ -11,14 +11,10 @@ results/.~lock.simulation_details_highd.csv\#
 results/.~lock.simulation_details_lowd.csv\#
 inputs/.~lock.find_temps.csv\#
 inputs/.~lock.simulation_details_highd.csv\#
-*.sh
+
 inputs/mode_matrix/
 inputs/simulation_details_highd_bk.csv
 .Rproj.user*
 results/*sim*.Rds
-<<<<<<< Updated upstream
 .Rproj*
 .Rhistory
-=======
-.Rproj.user
->>>>>>> Stashed changes
