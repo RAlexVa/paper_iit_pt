@@ -517,6 +517,10 @@ double IIT_visit_bounded::loglik_internal(const arma::Col<double>& X,const arma:
   return loglik(X,M,theta);
 }
 
+double IIT_visit_neighbors_cache::loglik_internal(const arma::Col<double>& X,const arma::Mat<double>& M, const double& theta){
+  return loglik(X,M,theta);
+}
+
 double Apply_bal_func_parallel::apply_bal_func_bounded_internal(double x,double log_bound, int bal_func){
   if(bal_func==1){
     return bf_min(x);//Apply min balancing function ignoring the log-bound
