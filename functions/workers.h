@@ -149,6 +149,78 @@ struct IIT_visit_bounded : public Worker
   }//End operator
 };// End of worker to visit neighbors
 
+struct IIT_visit_neighbors_cache : public Worker
+{
+  //// Data
+  RVector<double> X_n;//State matrix
+  const RMatrix<double> Q_matrix; //Matrix with modes
+  const int bal_func; //Specified balancing function
+  const double theta; //Parameter for likelihood
+  const double logpi_current; //log-probability of current state evaluated outside the loop
+  // RVector<double> output;//Output vector with balancing function and temperature applied
+  RVector<double> delta;//Vector with only differences of log probabilities
+  const std::size_t dim_p; // dimension of the problem (and length of X columns)
+  const std::size_t num_modes; //Number of modes, # of columns of Q_matrix
+  //// Functions to use from outside
+  double loglik_internal(const arma::Col<double>& X,const arma::Mat<double>& M, const double& theta);
+  
+  ////  Functions to transform data
+  arma::Col<double> convert_X(){
+    RVector<double> tmp_X = X_n;
+    arma::Col<double> VEC(tmp_X.begin(), dim_p, false,true);
+    return VEC;
+  }
+  arma::Mat<double> convert_Q(){
+    RMatrix<double> tmp_matrix = Q_matrix;
+    arma::Mat<double> MAT(tmp_matrix.begin(), dim_p, num_modes, false,true);
+    return MAT;
+  }
+  
+  //// Main constructor
+  IIT_visit_neighbors_cache(
+    NumericVector X_n_in,
+    const NumericMatrix Q_matrix_in,
+    const int bal_func_in,
+    const double theta_in,
+    const double logpi_current_in,
+    NumericVector delta_in,
+    const size_t dim_p_in,
+    const size_t num_modes_in)://This binds the class members (defined above) to the constructor arguments
+    X_n(X_n_in),
+    Q_matrix(Q_matrix_in),
+    bal_func(bal_func_in),
+    theta(theta_in),
+    logpi_current(logpi_current_in),
+    delta(delta_in),
+    dim_p(dim_p_in),
+    num_modes(num_modes_in){}
+  
+  
+  
+  //// Operator
+  void operator()(std::size_t begin, std::size_t end){
+    //First transform all the inputs
+    arma::Col<double> X = convert_X();
+    arma::Mat<double> M = convert_Q();
+    // int dim_p_int = X.n_rows;
+    // double logpi_current=loglik_internal(X,M,theta);
+    // Rcpp::Rcout <<"Logpicurrent in parallel: "<<logpi_current << std::endl;
+    for(std::size_t n = begin; n < end;n++){ // For for each neighbor
+      arma::Col<double> temp_X=X;
+      temp_X(n)=1-temp_X(n);//Switch the nth coordinate
+      double mid_step=loglik_internal(temp_X,M,theta)-logpi_current;
+      delta[n]=mid_step;
+      // output[n]=apply_bal_func_internal(mid_step*temperature,bal_func);
+      
+    }// End for loop
+    
+  }//End operator
+};// End of worker to visit neighbors
+
+
+
+
+
 struct Ratio_probabilities : public Worker
 {
   //// Data
