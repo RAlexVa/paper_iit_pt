@@ -665,6 +665,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
     arma::Mat<double> inter_mat(p,T);
     // inter_mat=initializeRandom(p,T,ppm);//Randomly initialize the state of each replica.
     inter_mat=initializeRandom_w_modes(p,T,Q_matrix);
+    //p rows is the dimension of the space, T columns is the number of temperatures or replicas.
     X=Rcpp::wrap(inter_mat);
     initialX=clone(X);
     swap_total.zeros();
@@ -1572,3 +1573,512 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
   ret["final_swap"]=final_swap;
   return ret;
 }
+
+////////// Code for Parallel Tempering simulations with cached energy differences //////////
+// [[Rcpp::export]]
+List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,int burn_in, vec temp, int bal_func, bool bias_fix,const std::string& filename,int num_states_visited,const std::vector<int>& starting_coord, double theta, int num_modes, bool first_replica, int matrix_id, bool check_dist_modes){
+  //// Initialize variables to use in the code
+  int T=temp.n_rows; // Count number of temperatures
+  double J=double(T)-1;//Number of temperatures minus 1, used in swap loops
+  int total_sim = (endsim-startsim+1); //Count total number of simulations
+  int total_swaps=trunc(numiter/iterswap);
+  List output; // To store output of the update function
+  // double Z; // To store Z factor of update function
+  int swap_count; //to keep track of even-odd swaps
+  double current_temp; // to temporarily store the temperature
+  //// Initialize arrays to store information
+  // mat X(p,T); // To store the current state of the joint chain, as many rows as neighbors, as many columns as temperatures
+  NumericMatrix X(p,T);
+  NumericMatrix initialX(p,T);
+  vec index_process(T);   //Initialize index process vector
+  mat ind_pro_hist(total_swaps*total_sim+1,T); //To store evolution of index process
+  // int max_num=pow(2,p);
+  
+  
+  vec swap_total(J);
+  vec swap_success(J);
+  mat swap_rate(total_sim,J);
+  ////Variables to update index process
+  vec epsilon_indic(T); //Vector that indicates if the entry of the index process is proposed to change
+  vec prop_swap(T); //vector to indicate a proposed swap
+  vec do_swap(T); //vector to indicate actually perform a swap
+  vec resulting_swap(T);//Vector to update the index process
+  vec ppp; //To store the probability of replica swap
+  //// Variables to perform the replica swap
+  double swap_prob;
+  NumericVector Xtemp_from(p);//vec Xtemp_from(p);
+  NumericVector Xtemp_to(p);//vec Xtemp_to(p);
+  // Variables to register visits to high probability states
+  //Number of states to keep track
+  // mat iter_to_visit(num_states_visited,total_sim);
+  // mat loglikelihood_visited(num_states_visited,total_sim);
+  // loglikelihood_visited.fill(-10000);//Initialize a very negative loglikelihood
+  // cube states_visited(p,num_states_visited,total_sim,fill::zeros);
+  Rcpp::Rcout <<"p= "<<p<<" num_states_visited= "<<num_states_visited<<" total_sim= "<<total_sim<< std::endl;
+  // mat modes_visited(numiter * total_sim,T);//Matrix to store the modes visited and temperature
+  const std::size_t dim_size = static_cast <size_t> (p); 
+  const std::size_t number_modes = static_cast <size_t> (num_modes); 
+  //// Define matrix with modes
+  mat Q_matrix(p,num_modes);
+  Q_matrix=create_mode_matrix(p,num_modes);
+  // for(int i=0;i<p;i++){
+  //   if(i%2==0){Q_matrix(i,1)=1;}
+  //   if(i%2==1){Q_matrix(i,0)=1;}
+  // }
+  NumericMatrix Q_mat_R=Rcpp::wrap(Q_matrix);//Numeric Matrix version of the Q_matrix
+  // NumericVector mode1=Q_mat_R(_,0);
+  // NumericVector mode2=Q_mat_R(_,1);
+  NumericMatrix distance_modes(num_modes,T);
+  // NumericMatrix distance_mode1(total_sim,T);
+  // NumericMatrix distance_mode2(total_sim,T);
+  // distance_mode1.fill(100000);
+  // distance_mode2.fill(100000);
+  distance_modes.fill(100000); //To store distance to modes for each simulation
+  
+  cube distance_modes_full(num_modes,T,total_sim); //Final report of distance to modes
+  // NumericMatrix full_distance_mode1(total_sim,T,NA);
+  // NumericMatrix full_distance_mode2(total_sim,T,NA);
+  // bool first_find_m1=false;
+  // bool first_find_m2=false;
+  // NumericMatrix time_find_m1(total_sim,T);
+  // NumericMatrix time_find_m2(total_sim,T);
+  NumericMatrix time_find_modes(num_modes,T);
+  // time_find_m1.fill(-1);
+  // time_find_m2.fill(-1);
+  time_find_modes.fill(-1);
+  cube time_find_modes_full(num_modes,T,total_sim);
+  
+  uvec check_mode_visit(num_modes);//Vector to break the loop when temp1 visits the mode
+  
+  std::vector<double> time_taken(total_sim); // vector to store the seconds each process took
+  //// Start the loop for all simulations
+  for(int s=0;s<total_sim;s++){
+    for(int i=0;i<T;i++){ // Reset index process vector at the start of each simulation
+      index_process.row(i)=i;
+    }
+    ind_pro_hist.row(0)=index_process.t(); // First entry of the index process
+    swap_count=0; //Reset swap count
+    // X=initializeMatrix(starting_coord,p,T);//Reset the starting point of all chains
+    // double ppm=randu();
+    arma::Mat<double> inter_mat(p,T);
+    // inter_mat=initializeRandom(p,T,ppm);//Randomly initialize the state of each replica.
+    inter_mat=initializeRandom_w_modes(p,T,Q_matrix);
+    //p rows is the dimension of the space, T columns is the number of temperatures or replicas.
+    X=Rcpp::wrap(inter_mat);
+    initialX=clone(X);
+    swap_total.zeros();
+    swap_success.zeros();
+    check_mode_visit.fill(0);
+    NumericMatrix delta_cache(p, T);//Matrix to store the deltas
+    NumericVector delta_current_X(p);//Vector to store the delta for current X and update the matrix
+    NumericVector current_X(p);//Vector to store the current state of a replica
+    double current_loglik;//Declaring the variable to store the current log_likelihood
+    NumericVector delta_temp_from(p); // To store the delta vector for replica swap
+    NumericVector delta_temp_to(p);// To store the delta vector for replica swap
+    NumericVector Z_v11(p);
+    NumericVector Z_v12(p);
+    NumericVector Z_v21(p);
+    NumericVector Z_v22(p);
+    ///////////////////////////////////////////////////
+    // Start time tracking
+    std::clock_t start = std::clock(); // Start timer for simulation s
+    ///// Perform a neighborhood evaluation before starting the loop
+    //This way, inside the loop, we can start by updating the replica, then evaluate the neighborhood again.
+    //This makes it easier to use the cached delta
+    for(int replica=0;replica<T;replica++){//For loop for replica update
+      int temperature_index=index_process(replica);//Get temperature index
+      current_temp=temp(temperature_index);//Get replica's temperature
+      
+      
+      current_X=X(_,replica);//Identify the current state of the replica
+      
+      current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the current state
+      
+      IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                Q_mat_R,
+                                                bal_func,
+                                                theta,
+                                                current_loglik,
+                                                delta_current_X,
+                                                dim_size,
+                                                number_modes);
+      parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+      //Store the cached delta
+      delta_cache(_, replica) = delta_current_X;
+    }
+    
+    //// Start loop for burn_in period
+    for(int i=0;i<burn_in;i++){
+      if (i % 10000 == 1) {Rcpp::Rcout << "PT-IIT Simulation: " << s+startsim << " Burn_in period, iteration: " << i << std::endl;
+        Rcpp::Rcout <<"Distance modes: \n"<<distance_modes<< std::endl;}
+      for(int replica=0;replica<T;replica++){//For loop for replica update
+        //Get information of the current replica
+        int temperature_index=index_process(replica);
+        current_temp=temp(temperature_index);
+        
+        delta_current_X=delta_cache(_,replica);
+        current_X=X(_,replica);
+        current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the current state
+        
+        //// Check distance to modes
+        for(int mode_counter=0;mode_counter<num_modes;mode_counter++){
+          double dist_mode=sum(abs(current_X-Q_mat_R(_,mode_counter)));
+          if(distance_modes(mode_counter,temperature_index)>dist_mode){//In case we find a smaller distance to the mode
+            // Rcpp::Rcout <<"Mode : "<<mode_counter<<" dist : "<<dist_mode<< std::endl;
+            distance_modes(mode_counter,temperature_index)=dist_mode;
+            std::clock_t time_find_mode = std::clock();
+            double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+            time_find_modes(mode_counter,temperature_index)=secs_find_mode;
+            if(dist_mode==0){//Reached a mode
+              if(check_mode_visit(mode_counter)==0){//Reached a mode for the first time
+                //The first time a mode is visited, it prints a message
+                Rcpp::Rcout <<"Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+              }
+              if(first_replica){//If I stop when the first replica visits the modes
+                if(temperature_index==0){//Check that the visit was the first replica
+                  if(check_mode_visit(mode_counter)==0){//First replica reached a mode for the first time
+                    Rcpp::Rcout <<"Replica with t1 Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+                  }
+                  check_mode_visit(mode_counter)=1;//Turn to 1 when the first replica visits the mode
+                }
+              }else{//If I stop when ANY replica visits the modes
+                check_mode_visit(mode_counter)=1;//Turn to 1 when visit the mode
+              }
+              
+            }
+          }
+        }
+        
+        ////////// Process to update replica
+        // First apply balancing function to the delta
+        NumericVector output_current_X(p);
+        for(int k=0;k<p;k++){
+          output_current_X(k)=apply_bal_func(delta_current_X(k)*current_temp,bal_func);
+        }
+        ////Sample Proportionally
+        //Get random uniforms
+        arma::Col<double> u_random(p,fill::randu);
+        NumericVector u=Rcpp::wrap(u_random);
+        //Compute the needed values
+        NumericVector choose_min=log(-log(u)) - (output_current_X);
+        //Find the index of the minimum entry
+        GetMin min_coord(choose_min);
+        parallelReduce(0,dim_size,min_coord);
+        
+        
+        //Swap that coordinate
+        X(min_coord.min_index,replica)=1-X(min_coord.min_index,replica);
+        
+        ////////// Finish updating replica
+        
+        //Now evaluate the neighbors, to update delta
+        current_X=X(_,replica);//Get the new X after performing update
+        current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the new state after update
+        NumericVector update_delta_current_X(p);
+        IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                  Q_mat_R,
+                                                  bal_func,
+                                                  theta,
+                                                  current_loglik,
+                                                  update_delta_current_X,
+                                                  dim_size,
+                                                  number_modes);
+        parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+        //Store the cached delta
+        delta_cache(_, replica) = update_delta_current_X;
+        
+      }
+      //End replica update in burn-in period
+      
+      //In the burn-in period we don't modify the index process
+      //Just directly swap replicas
+      //This way when the simulation starts after burn-in period starts we have the original starting index process
+      //Start replica swap in burn-in period
+      if ((i+1) % iterswap == 0){
+        swap_count+=1;
+        int starting=swap_count%2;
+        for(int t=starting;t<J;t+=2){// For loop that runs over temperature indexes to swap
+          // 
+          // epsilon_indic.elem(find(index_process==t)).ones();
+          // prop_swap.elem(find(index_process==t)).ones(); //we swap temperature t
+          // prop_swap.elem(find(index_process==t+1)).ones(); //With t+1
+          ////Compute swap probability
+          Xtemp_from=X(_,t);
+          Xtemp_to=X(_,t+1);
+          delta_temp_from=delta_cache(_,t);
+          delta_temp_to=delta_cache(_,t+1);
+          //// Optional Computation of Z factors to correct bias
+          double Z_fact_correc=1;//to temporarily store Z_factor correction
+          if(bias_fix){
+            
+            //Apply temperature and balancing function
+            for(int k=0;k<p;k++){
+              Z_v11(k)=apply_bal_func(delta_temp_from(k)*temp(t),bal_func);
+              Z_v22(k)=apply_bal_func(delta_temp_to(k)*temp(t+1),bal_func);
+              Z_v12(k)=apply_bal_func(delta_temp_from(k)*temp(t+1),bal_func);
+              Z_v21(k)=apply_bal_func(delta_temp_to(k)*temp(t),bal_func);
+            }
+            
+            
+            //// Declare constructor to add log-probabilities
+            SumExp sum_Z11(Z_v11);
+            SumExp sum_Z22(Z_v22);
+            SumExp sum_Z12(Z_v12);
+            SumExp sum_Z21(Z_v21);
+            //// Get the sum of probabilities
+            parallelReduce(0,dim_size,sum_Z11);
+            parallelReduce(0,dim_size,sum_Z22);
+            parallelReduce(0,dim_size,sum_Z12);
+            parallelReduce(0,dim_size,sum_Z21);
+            //Compute correction factor
+            Z_fact_correc=(sum_Z12.Z*sum_Z21.Z)/(sum_Z11.Z*sum_Z22.Z);
+          }//Finish IF bias_fix
+          //// Computing swap probability
+          swap_prob=(temp(t)-temp(t+1))*(loglik_R(Xtemp_to,Q_mat_R,theta) - loglik_R(Xtemp_from,Q_mat_R,theta)); 
+          swap_prob=Z_fact_correc*exp(swap_prob);
+          // Rcpp::Rcout <<"Swap prob "<< swap_prob << std::endl;
+          ppp=Rcpp::runif(1);
+          if(ppp(0)<swap_prob){//In case the swap is accepted
+            //Swap vectors in the matrix X
+            for(int coord=0;coord<p;coord++){
+              X(coord,t+1)=Xtemp_from[coord];
+              X(coord,t)=Xtemp_to[coord];
+              delta_cache(coord,t+1)=delta_temp_from[coord];
+              delta_cache(coord,t)=delta_temp_to[coord];
+            }
+            
+          }//In case a swap is accepted
+        }//Finish loop to swap many replicas
+      }//Finish IF for replica swap
+    }// Finish burn-in period
+    
+    //Print distances to modes after burn-in
+    Rcpp::Rcout <<"Distance modes after burn-in: \n"<<distance_modes<< std::endl;
+    /////////////////////// Finish burn-in period
+    swap_count=0; //Reset swap count
+    
+    
+    //// Start the loop for all iterations in simulation s
+    for(int i=0;i<numiter;i++){
+      if (i % 10000 == 1) {Rcpp::Rcout << "PT-IIT Simulation: " << s+startsim << " Iteration: " << i << std::endl;
+        Rcpp::Rcout <<"Distance modes: \n"<<distance_modes<< std::endl;}
+      
+      for(int replica=0;replica<T;replica++){//For loop for replicas
+        int temperature_index=index_process(replica);
+        current_temp=temp(temperature_index);// Extract temperature of the replica
+        NumericVector output_current_X(p);
+        NumericVector current_X=X(_,replica);
+        IIT_visit_neighbors visit_current_X(current_X,
+                                            Q_mat_R,
+                                            bal_func,
+                                            current_temp,
+                                            theta,
+                                            output_current_X,
+                                            dim_size,
+                                            number_modes);
+        parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+        
+        ////Sample Proportionally
+        //Get random uniforms
+        arma::Col<double> u_random(p,fill::randu);
+        NumericVector u=Rcpp::wrap(u_random);
+        //Compute the needed values
+        NumericVector choose_min=log(-log(u)) - (output_current_X);
+        //Find the index of the minimum entry
+        GetMin min_coord(choose_min);
+        parallelReduce(0,dim_size,min_coord);
+        
+        //// Check distance to modes
+        for(int mode_counter=0;mode_counter<num_modes;mode_counter++){
+          double dist_mode=sum(abs(current_X-Q_mat_R(_,mode_counter)));
+          if(distance_modes(mode_counter,temperature_index)>dist_mode){//In case we find a smaller distance to the mode
+            // Rcpp::Rcout <<"Mode : "<<mode_counter<<" dist : "<<dist_mode<< std::endl;
+            distance_modes(mode_counter,temperature_index)=dist_mode;
+            std::clock_t time_find_mode = std::clock();
+            double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+            time_find_modes(mode_counter,temperature_index)=secs_find_mode;
+            if(dist_mode==0){//Reached a mode
+              if(check_mode_visit(mode_counter)==0){//Reached a mode for the first time
+                //The first time a mode is visited, it prints a message
+                Rcpp::Rcout <<"Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+              }
+              if(first_replica){//If I stop when the first replica visits the modes
+                if(temperature_index==0){//Check that the visit was the first replica
+                  if(check_mode_visit(mode_counter)==0){//First replica reached a mode for the first time
+                    Rcpp::Rcout <<"Replica with t1 Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+                  }
+                  check_mode_visit(mode_counter)=1;//Turn to 1 when the first replica visits the mode
+                }
+              }else{//If I stop when ANY replica visits the modes
+                check_mode_visit(mode_counter)=1;//Turn to 1 when visit the mode
+              }
+            }
+          }
+        }
+        
+        //Swap that coordinate
+        X(min_coord.min_index,replica)=1-X(min_coord.min_index,replica);
+        // X.col(replica)=vec(output(0)); //Update current state of the chain
+      }//End loop to update replicas
+      
+      //// Start replica swap process
+      if ((i+1) % iterswap == 0){
+        swap_count+=1;//Increase the count of swaps
+        // Rcpp::Rcout << "Trying swap: " << swap_count << std::endl;
+        epsilon_indic.fill(-1); //Epsilon indic starts as -1
+        prop_swap.zeros();
+        do_swap.zeros();
+        //Try a replica swap every iterswap number of iterations
+        //We're doing non-reversible parallel tempering
+        int starting=swap_count%2; // Detect if it's even or odd
+        // Rcpp::Rcout <<"Trying replica swap "<<swap_count<<" start: "<<starting <<" at iteration: "<< i << std::endl;
+        for(int t=starting;t<J;t+=2){// For loop that runs over temperature indexes to swap
+          swap_total(t)+=1;//Increase the count of tried swaps
+          epsilon_indic.elem(find(index_process==t)).ones();
+          prop_swap.elem(find(index_process==t)).ones(); //we swap temperature t
+          prop_swap.elem(find(index_process==t+1)).ones(); //With t+1
+          //Compute swap probability
+          // Xtemp_from=Rcpp::wrap(X.cols(find(index_process==t)));
+          // Xtemp_to=Rcpp::wrap(X.cols(find(index_process==t+1)));
+          auto find_t = std::find(index_process.begin(), index_process.end(), t);
+          auto find_t_1 = std::find(index_process.begin(), index_process.end(), t+1);
+          size_t index_t=std::distance(index_process.begin(), find_t);
+          size_t index_t_1=std::distance(index_process.begin(), find_t_1);
+          Xtemp_from=X(_,index_t);
+          Xtemp_to=X(_,index_t_1);
+          
+          
+          //// Optional Computation of Z factors to correct bias
+          double Z_fact_correc=1;//to temporarily store Z_factor correction
+          if(bias_fix){
+            //Declare vector to store info of visiting neighbors
+            NumericVector output_Z_v11(p); 
+            NumericVector output_Z_v22(p); 
+            NumericVector output_Z_v12(p); 
+            NumericVector output_Z_v21(p); 
+            //// Declare constructor to visit all neighbors
+            IIT_visit_neighbors Z_v11(Xtemp_from,
+                                      Q_mat_R,
+                                      bal_func,
+                                      temp(t),
+                                      theta,
+                                      output_Z_v11,
+                                      dim_size,
+                                      number_modes);
+            IIT_visit_neighbors Z_v22(Xtemp_to,
+                                      Q_mat_R,
+                                      bal_func,
+                                      temp(t+1),
+                                      theta,
+                                      output_Z_v22,
+                                      dim_size,
+                                      number_modes);
+            IIT_visit_neighbors Z_v12(Xtemp_from,
+                                      Q_mat_R,
+                                      bal_func,
+                                      temp(t+1),
+                                      theta,
+                                      output_Z_v12,
+                                      dim_size,
+                                      number_modes);
+            IIT_visit_neighbors Z_v21(Xtemp_to,
+                                      Q_mat_R,
+                                      bal_func,
+                                      temp(t),
+                                      theta,
+                                      output_Z_v21,
+                                      dim_size,
+                                      number_modes);
+            //// Apply ParallelFor
+            parallelFor(0,dim_size,Z_v11);
+            parallelFor(0,dim_size,Z_v22);
+            parallelFor(0,dim_size,Z_v12);
+            parallelFor(0,dim_size,Z_v21);
+            
+            //// Declare constructor to add log-probabilities
+            SumExp sum_Z11(output_Z_v11);
+            SumExp sum_Z22(output_Z_v22);
+            SumExp sum_Z12(output_Z_v12);
+            SumExp sum_Z21(output_Z_v21);
+            //// Get the sum of probabilities
+            parallelReduce(0,dim_size,sum_Z11);
+            parallelReduce(0,dim_size,sum_Z22);
+            parallelReduce(0,dim_size,sum_Z12);
+            parallelReduce(0,dim_size,sum_Z21);
+            // Rcpp::Rcout <<"Finish parallel steps swap: "<<swap_count<< std::endl; 
+            Z_fact_correc=(sum_Z12.Z*sum_Z21.Z)/(sum_Z11.Z*sum_Z22.Z);
+            // Rcpp::Rcout <<"Correction factors: "<< sum_Z12.Z <<","<< sum_Z21.Z<<","<<sum_Z11.Z <<","<<sum_Z22.Z << std::endl;
+            
+          }
+          //// Computing swap probability
+          swap_prob=(temp(t)-temp(t+1))*(loglik_R(Xtemp_to,Q_mat_R,theta) - loglik_R(Xtemp_from,Q_mat_R,theta)); 
+          // Rcpp::Rcout <<"Correction factor: "<< Z_fact_correc << std::endl;
+          // Rcpp::Rcout <<"Swap prob: "<< swap_prob << std::endl;
+          swap_prob=Z_fact_correc*exp(swap_prob);
+          ppp=Rcpp::runif(1);
+          
+          if(ppp(0)<swap_prob){//In case the swap is accepted
+            swap_success(t)+=1;//Increase the number of successful swaps of temp t
+            // Rcpp::Rcout <<"Accepted swap: " <<swap_count<< std::endl;
+            do_swap.elem(find(index_process==t)).ones();
+            do_swap.elem(find(index_process==t+1)).ones();
+          }
+        }
+        resulting_swap=epsilon_indic % prop_swap % do_swap;
+        // Rcpp::Rcout <<"Resulting swap "<< resulting_swap << std::endl;
+        index_process+=resulting_swap;
+        // Rcpp::Rcout <<"New index process:\n "<< index_process << std::endl;
+        ind_pro_hist.row((s*total_swaps)+swap_count)=index_process.t();
+        // Rcpp::Rcout <<"Store index process " << std::endl;
+      }//End of replica swap process
+      if(all(check_mode_visit)){//Condition to break the loop when visit all modes
+        Rcpp::Rcout << "Found all modes: " << std::endl;
+        Rcpp::Rcout << "PT-IIT Simulation: " << s+startsim << " iteration: " << i << std::endl;
+        break;
+      } 
+      
+    }// End loop of iterations
+    //Print distances to modes after each simulation finishes
+    Rcpp::Rcout <<"Distance modes: \n"<<distance_modes<< std::endl;
+    
+    std::clock_t end_time = std::clock(); // Stop timer
+    // Calculate the time taken in seconds
+    double duration = static_cast<double>(end_time - start) / CLOCKS_PER_SEC;
+    time_taken[s] = duration;
+    // Store result of the simulation
+    vec temp_rate=swap_success / swap_total;
+    swap_rate.row(s)=temp_rate.t();
+    // Rcpp::Rcout << "Index Process:\n " <<index_process << std::endl;
+    // Rcpp::Rcout << "State X:\n " <<X << std::endl;
+    // Rcpp::Rcout <<"Final state "<< X << std::endl;
+    //Store the distance and time of visiting modes in the FULL cube
+    distance_modes_full.slice(s)=Rcpp::as<arma::mat>(distance_modes);
+    time_find_modes_full.slice(s)=Rcpp::as<arma::mat>(time_find_modes);
+  }//End loop simulations
+  
+  List ret;
+  // Rcpp::Rcout <<"Dist1\n "<< distance_mode1 << std::endl;
+  // Rcpp::Rcout <<"Dist2\n "<< distance_mode2 << std::endl;
+  // Rcpp::Rcout <<"Time1\n "<< time_find_m1 << std::endl;
+  // Rcpp::Rcout <<"Time2\n "<< time_find_m2 << std::endl;
+  ret["ip"]=ind_pro_hist;
+  ret["swap_rate"]=swap_rate;
+  // ret["states"]=states_visited;
+  // ret["loglik_visited"]=loglikelihood_visited;
+  // ret["iter_visit"]=iter_to_visit;
+  ret["time_taken"]=time_taken;
+  ret["distance_modes"]=distance_modes_full;
+  // ret["distance_mode1"]=distance_mode1;
+  // ret["distance_mode2"]=distance_mode2;
+  // ret["time_mode1"]=time_find_m1;
+  // ret["time_mode2"]=time_find_m2;
+  ret["time_modes"]=time_find_modes_full;
+  ret["initial_X"]=initialX;
+  // ret["distance_origin"]=full_distance_origin;
+  return ret;
+}
+
+
+
+
+
