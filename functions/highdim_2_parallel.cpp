@@ -2083,6 +2083,620 @@ List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,
 }
 
 
+// [[Rcpp::export]]
+List PT_a_IIT_sim_cached(int p,int startsim,int endsim, int total_swaps,int sample_inter_swap,int burn_in, vec temp, const int bal_func,const std::string& filename,int num_states_visited,const std::vector<int>& starting_coord, double decreasing_constant,std::string reduc_model, double theta, int num_modes, int temps_rf, bool first_replica, int matrix_id, bool check_dist_modes){
+  //// Initialize variables to use in the code
+  int T=temp.n_rows; // Count number of temperatures
+  vec log_bound_vector(T); // vector to store a log-bound for each replica
+  vec max_log_bound_vector(T); // vector to store a the maximum log-bound for each replica
+  double J=double(T)-1;//Number of temperatures minus 1, used in swap loops
+  int total_sim = (endsim-startsim+1); //Count total number of simulations
+  List output; // To store output of the update function
+  double Z; // To store Z factor of update function
+  int swap_count; //to keep track of even-odd swaps
+  double current_temp; // to temporarily store the temperature
+  double current_log_bound; //to temporarily store the log-bound
+  int new_samples;//temporal variable to store weight with multiplicity list
+  //// Initialize arrays to store information
+  NumericMatrix X(p,T); // To store the current state of the joint chain, as many rows as neighbors, as many columns as temperatures
+  vec index_process(T);   //Initialize index process vector
+  mat ind_pro_hist(total_swaps*total_sim+1,T); //To store evolution of index process
+  // int max_num=pow(2,p);
+  // Rcpp::Rcout << "max num: " << max_num << std::endl;
+  // vec current_state(p);//To print when I find a very small Z factor
+  NumericVector current_X(p);
+  
+  vec swap_total(J,fill::ones);
+  swap_total*=total_swaps;//We always have the same number of total swaps
+  int final_swap=total_swaps; //Last swap before breaking the for loop
+  //By default the final swap will be the total number of specified swaps
+  //If it finds the modes earlier, then it's updated before used to compute swap rate
+  vec swap_success(J);
+  mat swap_rate(total_sim,J);
+  cube total_iterations(total_swaps,T,total_sim,fill::zeros);//To store iterations needed in between swaps
+  ////Variables to update index process
+  vec epsilon_indic(T); //Vector that indicates if the entry of the index process is proposed to change
+  vec prop_swap(T); //vector to indicate a proposed swap
+  vec do_swap(T); //vector to indicate actually perform a swap
+  vec resulting_swap(T);//Vector to update the index process
+  double ppp; //To store the probability of replica swap
+  //// Variables to perform the replica swap
+  double swap_prob;
+  NumericVector Xtemp_from(p);
+  NumericVector Xtemp_to(p);
+  bool update_state=true;
+  // Variables to register visits to high probability states
+  //Number of states to keep track
+  mat iter_to_visit(num_states_visited,total_sim);
+  // mat loglikelihood_visited(num_states_visited,total_sim);
+  // loglikelihood_visited.fill(-10000);//Initialize a very negative loglikelihood
+  // cube states_visited(p,num_states_visited,total_sim,fill::zeros);
+  // Rcpp::Rcout <<"p= "<<p<<" num_states_visited= "<<num_states_visited<<" total_sim= "<<total_sim<< std::endl;
+  // double temporal_loglik;
+  // uword found_min; // to find the minimum
+  //// Define modes
+  mat Q_matrix(p,num_modes);
+  Q_matrix=create_mode_matrix(p,num_modes);
+  // for(int i=0;i<p;i++){
+  //   if(i%2==0){Q_matrix(i,1)=1;}
+  //   if(i%2==1){Q_matrix(i,0)=1;}
+  // }
+  NumericMatrix Q_mat_R=Rcpp::wrap(Q_matrix);//Numeric Matrix version of the Q_matrix
+  // NumericVector mode1=Q_mat_R(_,0);
+  // NumericVector mode2=Q_mat_R(_,1);
+  NumericMatrix distance_modes(num_modes,T);
+  // NumericMatrix distance_mode1(total_sim,T);
+  // NumericMatrix distance_mode2(total_sim,T);
+  // distance_mode1.fill(100000);
+  // distance_mode2.fill(100000);
+  distance_modes.fill(100000); //To store distance to modes for each simulation
+  cube distance_modes_full(num_modes,T,total_sim); //Final report of distance to modes
+  
+  // NumericMatrix time_find_m1(total_sim,T);
+  // NumericMatrix time_find_m2(total_sim,T);
+  // time_find_m1.fill(-1);
+  // time_find_m2.fill(-1);
+  NumericMatrix time_find_modes(num_modes,T);
+  time_find_modes.fill(-1);
+  cube time_find_modes_full(num_modes,T,total_sim);
+  const std::size_t dim_size = static_cast <size_t> (p);
+  const std::size_t number_modes = static_cast <size_t> (num_modes); 
+  
+  
+  std::vector<double> time_taken(total_sim); // vector to store the seconds each process took
+  // Probability to update
+  bool update_prob=false; //To define if the probability to decrease the constant should decrease or not
+  bool update_constant=true; //In case we want to stop the adapting process at some point
+  double prob_to_dec=0;
+  double percentage_start=0.05;
+  double percentage_end=0.70;
+  int total_replica_iterations=sample_inter_swap*total_swaps;
+  int sample_iterations_count;
+  if(false){}
+  else if(reduc_model=="always"){prob_to_dec=1;}
+  else if(reduc_model=="never"){prob_to_dec=0;}//We are currently only using this option
+  else if(reduc_model=="iterations"){update_prob=true;}
+  else if(reduc_model=="zero"){update_constant=false;}
+  else {Rcpp::Rcout <<"reduc_model= " <<reduc_model<<" is not a valid reduc_model. Default to standard"<< std::endl;
+    Rcpp::Rcout <<" The standard is: Bounding constant always increases."<< std::endl;
+    prob_to_dec=0;}//If we don't define a reduc_model
+  
+  uvec check_mode_visit(num_modes);//Vector to break the loop when temp1 visits the mode
+  
+  List single_step_output;
+  
+  //// Start the loop for all simulations
+  for(int s=0;s<total_sim;s++){
+    for(int i=0;i<T;i++){ // Reset index process vector at the start of each simulation
+      index_process.row(i)=i;
+    }
+    ind_pro_hist.row(0)=index_process.t(); // First entry of the index process
+    swap_count=0; //Reset swap count
+    
+    // double ppm=randu();
+    arma::Mat<double> inter_mat(p,T);
+    // inter_mat=initializeRandom(p,T,ppm);//Randomly initialize the state of each replica.
+    inter_mat=initializeRandom_w_modes(p,T,Q_matrix);
+    X=Rcpp::wrap(inter_mat);
+    
+    check_mode_visit.fill(0);
+    log_bound_vector.zeros();//Reset log-bounds, all log-bounds start at 0
+    swap_success.zeros();
+    //Reset the probability to reduce the bounding constant
+    if(reduc_model=="iterations"){update_prob=true;prob_to_dec=1;} //Reset the bool to update probability
+    sample_iterations_count=0; // Reset the counting of iterations (or samples)
+    //////Start the loop for burn-in period
+    Rcpp::Rcout << "PT A-IIT Simulation: " << s+startsim << " Starting burn-in period "<< std::endl;
+    int track_burn_in=0;
+    /// Some variables to cache information //////////////
+    NumericMatrix delta_cache(p, T);//Matrix to store the deltas
+    NumericVector delta_current_X(p);//Vector to store the delta for current X and update the matrix
+    NumericVector current_X(p);//Vector to store the current state of a replica
+    double current_loglik;//Declaring the variable to store the current log_likelihood
+    NumericVector delta_temp_from(p); // To store the delta vector for replica swap
+    NumericVector delta_temp_to(p);// To store the delta vector for replica swap
+    NumericVector output_current_X(p);//Vector to store the evaluated loglikelihood with temperature and unbounded balancing function
+    ////////////////
+    // Start tracking of time
+    std::clock_t start = std::clock(); // Start timer for simulation s
+    // Perform a neighbor evaluation before starting the loop
+    for(int replica=0;replica<T;replica++){//For loop for replica update in the burn-in
+  
+        int temperature_index=index_process(replica);
+        current_temp=temp(temperature_index);// Extract temperature of the replica
+        
+        current_X=X(_,replica);
+        current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the current state
+        update_state=true;
+
+        
+        if(temperature_index<temps_rf){//For the colder temperatures we use Rejection-Free
+          
+          //// Visit neighbors of current state in parallel not using Balancing function to probability ratios
+          IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                    Q_mat_R,
+                                                    bal_func,
+                                                    theta,
+                                                    current_loglik,
+                                                    delta_current_X,
+                                                    dim_size,
+                                                    number_modes);
+          
+          parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+          //Store the cached delta
+          delta_cache(_, replica) = delta_current_X;
+        }else{//For the hotter temperatures we don't check or cache the information of the neighbor states
+        }//End IF-ELSE between rejection free or acceptance-rejection
+    }//End loop to update replicas for the first iteration outside the loop
+    
+    
+    //Now start the actual loop
+    while(track_burn_in<burn_in){
+      for(int replica=0;replica<T;replica++){//For loop for replica update in the burn-in
+        int samples_replica=0;
+        while(samples_replica<sample_inter_swap && samples_replica<burn_in){//Loop to create samples for each replica until we reach the defined threshold
+          
+          int temperature_index=index_process(replica);
+          current_temp=temp(temperature_index);// Extract temperature of the replica
+          
+          delta_current_X=delta_cache(_,replica);//Get the cached delta for current state
+          current_X=X(_,replica);//Get current state
+          current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the current state
+          update_state=true;
+          ///// Check distance from the current stat to modes 
+          for(int mode_counter=0;mode_counter<num_modes;mode_counter++){
+            double dist_mode=sum(abs(current_X-Q_mat_R(_,mode_counter)));
+            if(distance_modes(mode_counter,temperature_index)>dist_mode){//In case we find a smaller distance to the mode
+              distance_modes(mode_counter,temperature_index)=dist_mode;
+              std::clock_t time_find_mode = std::clock();
+              double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+              time_find_modes(mode_counter,temperature_index)=secs_find_mode;
+              if(dist_mode==0){
+                if(check_mode_visit(mode_counter)==0){//Reached a mode for the first time
+                  //The first time a mode is visited, it prints a message
+                  Rcpp::Rcout <<"Found mode: "<<mode_counter<<" in iteration"<<track_burn_in<< std::endl;
+                }
+                if(first_replica){//If I stop when the first replica visits the modes
+                  if(temperature_index==0){//Check that the visit was the first replica
+                    if(check_mode_visit(mode_counter)==0){//First replica reached a mode for the first time
+                      Rcpp::Rcout <<"Replica with t1 Found mode: "<<mode_counter<<" in iteration"<<track_burn_in<< std::endl;
+                    }
+                    check_mode_visit(mode_counter)=1;//Turn to 1 when the first replica visits the mode
+                  }
+                }else{//If I stop when ANY replica visits the modes
+                  check_mode_visit(mode_counter)=1;//Turn to 1 when visit the mode
+                }
+              }
+            }
+          }
+          
+          //// PHASE 1: First compute the number of samples and update the state
+          if(temperature_index<temps_rf){//For the colder temperatures we use Rejection-Free
+            
+            //Apply balancing function to the cached delta
+            for(int k=0;k<p;k++){
+              output_current_X(k)=apply_bal_func(delta_current_X(k)*current_temp,bal_func);
+            }
+            // And find the new bounding constant
+            if(bal_func==1){
+              //If we are using MIN balancing function we don't need to update the bounding constant.
+            }else{
+              // Find new bounding constant  
+              // GetMax get_max(output_current_X_ratios);
+              GetMaxAbs get_max(output_current_X);
+              parallelReduce(0,dim_size,get_max);
+              //Update the vector of bounding constants
+              //Considering the previous constant and the current needed bound
+              log_bound_vector(temperature_index)=ret_max(get_max.max_value,log_bound_vector(temperature_index),0);  
+            }
+            
+            // Extract the updated log-bound of the corresponding temperature
+            current_log_bound=log_bound_vector(temperature_index);
+            if(current_log_bound>700){//Message in case we underlow the probabilities
+              Rcpp::Rcout <<"Replica:"<<replica<<" Current log-bound:"<<current_log_bound<< std::endl;
+              Rcpp::Rcout <<"Current X= \n"<<current_X<< std::endl;
+              // Rcpp::Rcout <<"Coutput Current X= \n"<<output_current_X<< std::endl;
+            }
+            
+            NumericVector bounded_vector=output_current_X-current_log_bound;
+            
+            //Add the probabilities to compute the Z factor
+            // SumExp get_sum(output_current_X_bounded);
+            SumExp get_sum(bounded_vector);
+            parallelReduce(0,dim_size,get_sum);
+            Z=get_sum.Z/p;//Divide over number of neighbors
+            //// Compute weight
+            new_samples=1+R::rgeom(Z);
+            if(new_samples<1){//In case we encounter numerical errors
+              Rcpp::Rcout <<"Error: geometric in "<< "simulation: " << s+startsim << " Swap: " << swap_count <<" temperature:"<<current_temp<< std::endl;
+              Rcpp::Rcout <<"new_samples= "<<new_samples<< ", Z=" << Z << " log-bound= " << current_log_bound << std::endl;
+              // Rcpp::Rcout <<"Current X= \n"<<current_X<< std::endl;
+              new_samples=sample_inter_swap;
+            }
+            if((samples_replica+new_samples)>sample_inter_swap){//If we're going to surpass the required number of samples
+              new_samples = sample_inter_swap-samples_replica;//We force to stop at sample_inter_swap
+              update_state=false;//Then we stay in the current state.
+            }
+            
+            
+            if(update_state){
+              ////Sample Proportionally
+              //Get random uniforms
+              arma::Col<double> u_random(p,fill::randu);
+              NumericVector u=Rcpp::wrap(u_random);
+              //Sample proportional to the BF applied to the ratio of probabilities
+              // NumericVector choose_min=log(-log(u)) - (output_current_X_bounded);
+              NumericVector choose_min=log(-log(u)) - (bounded_vector);
+              //Find the index of the minimum entry
+              GetMin min_coord(choose_min);
+              parallelReduce(0,dim_size,min_coord);
+              //Swap that coordinate
+              X(min_coord.min_index,replica)=1-X(min_coord.min_index,replica);
+            }//End If for updating state
+            
+            //The new bounding constant will be used in the next iteration
+          }else{//For the hotter temperatures we use step by step update
+            //// Process to perform step by step instead of rejection free steps     
+            // single_step_update(NumericVector currentX, NumericMatrix Q,int p, int bal_func, double current_temp, double theta, double current_log_bound)
+            current_log_bound=log_bound_vector(temperature_index);//Get the log bound for the current state
+            single_step_output=single_step_update(current_X,Q_mat_R,p,bal_func,current_temp,theta,current_log_bound);
+            new_samples=1;
+            bool accept_jump=single_step_output(0);
+            int chosen_coord_single = single_step_output(1);
+            if(accept_jump){
+              X(chosen_coord_single,replica)=1-X(chosen_coord_single,replica);   
+            }
+            //For the acceptance-rejection we update the bound after trying the jump
+            if(bal_func==1){
+              //If we are using MIN balancing function we don't need to update the bounding constant.
+            }else{
+              //Update the vector of bounding constants
+              //Considering the previous constant and the BF applied to the ratio of probabilities 
+              log_bound_vector(temperature_index)=ret_max(apply_bal_func(single_step_output(2),bal_func),log_bound_vector(temperature_index),0);  
+            }
+          }//End IF-ELSE between rejection free or acceptance-rejection replicas
+          
+          // Update number of samples obtained from the replica 
+          samples_replica+=new_samples; 
+          
+          
+          //// PHASE 2: Then evaluate the neighbors of the new state to cache the information of delta
+          if(temperature_index<temps_rf){//For the colder temperatures we use Rejection-Free
+            if(update_state){//Only if we updated state we need to compute delta again
+              NumericVector update_delta_current_X(p);
+              //// Visit neighbors of current state in parallel not using Balancing function to probability ratios
+              IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                        Q_mat_R,
+                                                        bal_func,
+                                                        theta,
+                                                        current_loglik,
+                                                        update_delta_current_X,
+                                                        dim_size,
+                                                        number_modes);
+              
+              parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+              //Store the cached delta
+              delta_cache(_, replica) = update_delta_current_X;
+            }//End of conditional for update_state
+          }else{//For the hotter temperatures we don't check or cache the information of the neighbor states
+          }//End IF-ELSE between rejection free or acceptance-rejection
+          
+          
+          
+        }//End while loop to update replicas
+      }//End loop to update replicas in the burn-in
+      
+      //// Start replica swap process for the burn-in
+      
+      swap_count+=1;//Increase the count of swaps
+      //Try a replica swap after reaching sample_inter_swap in each replica
+      //We're doing non-reversible parallel tempering
+      int starting=swap_count%2; // Detect if it's even or odd
+      // Rcpp::Rcout <<"Trying replica swap "<<swap_count<<" start: "<<starting <<" at iteration: "<< i << std::endl;
+      for(int t=starting;t<J;t+=2){// For loop that runs over temperature indexes to swap
+        Xtemp_from=X(_,t);
+        Xtemp_to=X(_,t+1);
+        delta_temp_from=delta_cache(_,t);
+        delta_temp_to=delta_cache(_,t+1);
+        //// Computing swap probability
+        swap_prob=(temp(t)-temp(t+1))*(loglik_R(Xtemp_to,Q_mat_R,theta) - loglik_R(Xtemp_from,Q_mat_R,theta));
+        swap_prob=exp(swap_prob);
+        // Rcpp::Rcout <<"Swap prob "<< swap_prob << std::endl;
+        ppp=randu();
+        if(ppp<swap_prob){//In case the swap is accepted
+          //Swap vectors in the matrix X
+          for(int coord=0;coord<p;coord++){
+            X(coord,t+1)=Xtemp_from[coord];
+            X(coord,t)=Xtemp_to[coord];
+            delta_cache(coord,t+1)=delta_temp_from[coord];
+            delta_cache(coord,t)=delta_temp_to[coord];
+          }
+        }
+      }//End for loop for swaping odd-even replicas
+      track_burn_in+=sample_inter_swap;
+      
+    }//End while loop to track burn-in
+    Rcpp::Rcout <<"END of burn-in period\n log_bound_vector:\n "<< log_bound_vector << std::endl;
+    Rcpp::Rcout <<"Distance modes after burn-in: \n"<<distance_modes<< std::endl;
+    //////////////////////Finish the loop for burn-in period
+    max_log_bound_vector=log_bound_vector;
+    swap_count=0; //Reset swap count
+    
+    
+    
+    //// Start the loop for all iterations in simulation s
+    for(int i=0;i<total_swaps;i++){
+      if (i % 1000 == 1) {Rcpp::Rcout << "PT A-IIT Simulation: " << s+startsim << " Swap: " << i<<" Prob_decrease_bound: " << prob_to_dec << std::endl;
+        Rcpp::Rcout <<"Distance modes: \n"<<distance_modes<< std::endl;}
+      // Rcpp::Rcout <<"log_bound_vector:\n "<< log_bound_vector << std::endl;}
+      for(int replica=0;replica<T;replica++){//For loop for replicas
+        int samples_replica=0;
+        while(samples_replica<sample_inter_swap){//Loop to create samples for each replica until we reach the defined threshold
+          
+          int temperature_index=index_process(replica);
+          total_iterations(i,temperature_index,s)+=1;//increase the number of iterations
+          current_temp=temp(temperature_index);// Extract temperature of the replica
+          current_log_bound=log_bound_vector(temperature_index);// Extract log-bound of the corresponding temperature
+          current_X=X(_,replica);
+          delta_current_X=delta_cache(_,replica);//Get the cached delta for current state
+          update_state=true;
+          
+          
+          ///// Check distance to modes
+          for(int mode_counter=0;mode_counter<num_modes;mode_counter++){
+            double dist_mode=sum(abs(current_X-Q_mat_R(_,mode_counter)));
+            if(distance_modes(mode_counter,temperature_index)>dist_mode){//In case we find a smaller distance to the mode
+              distance_modes(mode_counter,temperature_index)=dist_mode;
+              std::clock_t time_find_mode = std::clock();
+              double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+              time_find_modes(mode_counter,temperature_index)=secs_find_mode;
+              if(dist_mode==0){//Reached a mode
+                if(check_mode_visit(mode_counter)==0){//Reached a mode for the first time
+                  //The first time a mode is visited, it prints a message
+                  Rcpp::Rcout <<"Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+                }
+                if(first_replica){//If I stop when the first replica visits the modes
+                  if(temperature_index==0){//Check that the visit was the first replica
+                    if(check_mode_visit(mode_counter)==0){//First replica reached a mode for the first time
+                      Rcpp::Rcout <<"Replica with t1 Found mode: "<<mode_counter<<" in iteration"<<i<< std::endl;
+                    }
+                    check_mode_visit(mode_counter)=1;//Turn to 1 when the first replica visits the mode
+                  }
+                }else{//If I stop when ANY replica visits the modes
+                  check_mode_visit(mode_counter)=1;//Turn to 1 when visit the mode
+                }
+              }
+            }
+          }
+          
+          
+          //// PHASE 1: First compute the number of samples and update the state
+          if(temperature_index<temps_rf){//For the colder temperatures we use Rejection-Free
+            
+            //Apply balancing function to the cached delta
+            for(int k=0;k<p;k++){
+              // output_current_X(k)=apply_bal_func(delta_current_X(k)*current_temp,bal_func);
+              output_current_X(k)=apply_bal_func_bounded(delta_current_X(k)*current_temp,current_log_bound,bal_func);
+            }
+            // And find the new bounding constant
+            // if(bal_func==1){
+            //   //If we are using MIN balancing function we don't need to update the bounding constant.
+            // }else{
+            //   // Find new bounding constant  
+            //   // GetMax get_max(output_current_X_ratios);
+            //   GetMaxAbs get_max(output_current_X);
+            //   parallelReduce(0,dim_size,get_max);
+            //   //Update the vector of bounding constants
+            //   //Considering the previous constant and the current needed bound
+            //   log_bound_vector(temperature_index)=ret_max(get_max.max_value,log_bound_vector(temperature_index),0);  
+            // }
+            
+            // Extract the updated log-bound of the corresponding temperature
+            // current_log_bound=log_bound_vector(temperature_index);
+            if(current_log_bound>700){//Message in case we underlow the probabilities
+              Rcpp::Rcout <<"Replica:"<<replica<<" Current log-bound:"<<current_log_bound<< std::endl;
+              Rcpp::Rcout <<"Current X= \n"<<current_X<< std::endl;
+              // Rcpp::Rcout <<"Coutput Current X= \n"<<output_current_X<< std::endl;
+            }
+            
+            // NumericVector bounded_vector=output_current_X-current_log_bound;
+            
+            //Add the probabilities to compute the Z factor
+            // SumExp get_sum(output_current_X_bounded);
+            SumExp get_sum(output_current_X);
+            parallelReduce(0,dim_size,get_sum);
+            Z=get_sum.Z/p;//Divide over number of neighbors
+            //// Compute weight
+            new_samples=1+R::rgeom(Z);
+            if(new_samples<1){//In case we encounter numerical errors
+              Rcpp::Rcout <<"Error: geometric in "<< "simulation: " << s+startsim << " Swap: " << swap_count <<" temperature:"<<current_temp<< std::endl;
+              Rcpp::Rcout <<"new_samples= "<<new_samples<< ", Z=" << Z << " log-bound= " << current_log_bound << std::endl;
+              // Rcpp::Rcout <<"Current X= \n"<<current_X<< std::endl;
+              new_samples=sample_inter_swap;
+            }
+            if((samples_replica+new_samples)>sample_inter_swap){//If we're going to surpass the required number of samples
+              new_samples = sample_inter_swap-samples_replica;//We force to stop at sample_inter_swap
+              update_state=false;//Then we stay in the current state.
+            }
+            
+            
+            if(update_state){
+              ////Sample Proportionally
+              //Get random uniforms
+              arma::Col<double> u_random(p,fill::randu);
+              NumericVector u=Rcpp::wrap(u_random);
+              //Sample proportional to the BF applied to the ratio of probabilities
+              // NumericVector choose_min=log(-log(u)) - (output_current_X_bounded);
+              NumericVector choose_min=log(-log(u)) - (output_current_X);
+              //Find the index of the minimum entry
+              GetMin min_coord(choose_min);
+              parallelReduce(0,dim_size,min_coord);
+              //Swap that coordinate
+              X(min_coord.min_index,replica)=1-X(min_coord.min_index,replica);
+            }//End If for updating state
+            
+            //The new bounding constant will be used in the next iteration
+          }else{//For the hotter temperatures we use step by step update
+            //// Process to perform step by step instead of rejection free steps     
+            // single_step_update(NumericVector currentX, NumericMatrix Q,int p, int bal_func, double current_temp, double theta, double current_log_bound)
+            // current_log_bound=log_bound_vector(temperature_index);//Get the log bound for the current state
+            single_step_output=single_step_update(current_X,Q_mat_R,p,bal_func,current_temp,theta,current_log_bound);
+            new_samples=1;
+            bool accept_jump=single_step_output(0);
+            int chosen_coord_single = single_step_output(1);
+            if(accept_jump){
+              X(chosen_coord_single,replica)=1-X(chosen_coord_single,replica);   
+            }
+            //For the acceptance-rejection we update the bound after trying the jump
+            if(bal_func==1){
+              //If we are using MIN balancing function we don't need to update the bounding constant.
+            }else{
+              //Update the vector of bounding constants
+              //Considering the previous constant and the BF applied to the ratio of probabilities 
+              log_bound_vector(temperature_index)=ret_max(apply_bal_func(single_step_output(2),bal_func),log_bound_vector(temperature_index),0);  
+            }
+          }//End IF-ELSE between rejection free or acceptance-rejection replicas
+          
+          samples_replica+=new_samples; // Update number of samples obtained from the replica
+          
+          //// PHASE 2: Then evaluate the neighbors of the new state to cache the information of delta
+          if(temperature_index<temps_rf){//For the colder temperatures we use Rejection-Free
+            if(update_state){//Only if we updated state we need to compute delta again
+              NumericVector update_delta_current_X(p);
+              //// Visit neighbors of current state in parallel not using Balancing function to probability ratios
+              IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                        Q_mat_R,
+                                                        bal_func,
+                                                        theta,
+                                                        current_loglik,
+                                                        update_delta_current_X,
+                                                        dim_size,
+                                                        number_modes);
+              
+              parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+              //Store the cached delta
+              delta_cache(_,replica) = update_delta_current_X;
+            }//End of conditional for update_state
+          }else{//For the hotter temperatures we don't check or cache the information of the neighbor states
+          }//End IF-ELSE between rejection free or acceptance-rejection
+          
+         //END phase 2, now the delta is cached for the current state
+          
+          
+        }//End loop to update a single replica
+      }//End loop to update all replicas
+      
+      //// Start replica swap process
+      swap_count+=1;//Increase the count of swaps
+      epsilon_indic.fill(-1); //Epsilon indic starts as -1
+      prop_swap.zeros();
+      do_swap.zeros();
+      //Try a replica swap after reaching sample_inter_swap in each replica
+      //We're doing non-reversible parallel tempering
+      int starting=swap_count%2; // Detect if it's even or odd
+      // Rcpp::Rcout <<"Trying replica swap "<<swap_count<<" start: "<<starting <<" at iteration: "<< i << std::endl;
+      for(int t=starting;t<J;t+=2){// For loop that runs over temperature indexes to swap
+        
+        epsilon_indic.elem(find(index_process==t)).ones();
+        prop_swap.elem(find(index_process==t)).ones(); //we swap temperature t
+        prop_swap.elem(find(index_process==t+1)).ones(); //With t+1
+        //Define replicas to swap
+        auto find_t = std::find(index_process.begin(), index_process.end(), t);
+        auto find_t_1 = std::find(index_process.begin(), index_process.end(), t+1);
+        size_t index_t=std::distance(index_process.begin(), find_t);
+        size_t index_t_1=std::distance(index_process.begin(), find_t_1);
+        Xtemp_from=X(_,index_t);
+        Xtemp_to=X(_,index_t_1);
+        
+        //// Computing swap probability
+        swap_prob=(temp(t)-temp(t+1))*(loglik_R(Xtemp_to,Q_mat_R,theta) - loglik_R(Xtemp_from,Q_mat_R,theta));
+        swap_prob=exp(swap_prob);
+        
+        // Rcpp::Rcout <<"Swap prob "<< swap_prob << std::endl;
+        ppp=randu();
+        if(ppp<swap_prob){//In case the swap is accepted
+          swap_success(t)+=1;//Increase the number of successful swaps of temp t
+          do_swap.elem(find(index_process==t)).ones();
+          do_swap.elem(find(index_process==t+1)).ones();
+        }
+      }
+      //Update index process
+      resulting_swap=epsilon_indic % prop_swap % do_swap;
+      index_process+=resulting_swap;
+      ind_pro_hist.row((s*total_swaps)+swap_count)=index_process.t();
+      ////End of replica swap process
+      if(all(check_mode_visit)){//Condition to break the loop when visit all modes
+        Rcpp::Rcout << "Found all modes: " << std::endl;
+        Rcpp::Rcout << "PT A-IIT Simulation: " << s+startsim << " swap: " << i << std::endl;
+        final_swap=i;
+        break;
+      } 
+      
+    }// End loop of iterations
+    //Print distances to modes after each simulation finishes
+    Rcpp::Rcout <<"Distance modes: \n"<<distance_modes<< std::endl;
+    
+    std::clock_t end_time = std::clock(); // Stop timer
+    // Calculate the time taken in seconds
+    double duration = static_cast<double>(end_time - start) / CLOCKS_PER_SEC;
+    time_taken[s] = duration;
+    // Store result of the simulation
+    // vec temp_rate=swap_success / swap_total;
+    vec temp_rate=swap_success / final_swap;
+    Rcpp::Rcout << "Swap count: " << swap_count<< std::endl;
+    Rcpp::Rcout << "Final swap: " << final_swap<< std::endl;
+    swap_rate.row(s)=temp_rate.t();
+    // Rcpp::Rcout <<"Final state "<< X << std::endl;
+    distance_modes_full.slice(s)=Rcpp::as<arma::mat>(distance_modes);
+    time_find_modes_full.slice(s)=Rcpp::as<arma::mat>(time_find_modes);
+  }//End loop simulations
+  List ret;
+  // Rcpp::Rcout <<"Dist1\n "<< distance_mode1 << std::endl;
+  // Rcpp::Rcout <<"Dist2\n "<< distance_mode2 << std::endl;
+  // Rcpp::Rcout <<"Time1\n "<< time_find_m1 << std::endl;
+  // Rcpp::Rcout <<"Time2\n "<< time_find_m2 << std::endl;
+  ret["ip"]=ind_pro_hist;
+  ret["swap_rate"]=swap_rate;
+  // ret["states"]=states_visited;
+  // ret["loglik_visited"]=loglikelihood_visited;
+  // ret["iter_visit"]=iter_to_visit;
+  ret["total_iter"]=total_iterations;
+  ret["time_taken"]=time_taken;
+  // ret["modes_visit"]=full_iter_visit_modes;
+  // ret["distance_mode1"]=distance_mode1;
+  // ret["distance_mode2"]=distance_mode2;
+  ret["distance_modes"]=distance_modes_full;
+  // ret["distance_origin"]=full_distance_origin;
+  ret["max_bounds"]=max_log_bound_vector;
+  ret["final_bounds"]=log_bound_vector;
+  // ret["time_mode1"]=time_find_m1;
+  // ret["time_mode2"]=time_find_m2;
+  ret["time_modes"]=time_find_modes_full;
+  ret["final_swap"]=final_swap;
+  return ret;
+}
+
+
 
 
 
