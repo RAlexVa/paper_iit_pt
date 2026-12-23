@@ -1888,28 +1888,11 @@ List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,
       for(int replica=0;replica<T;replica++){//For loop for replicas
         int temperature_index=index_process(replica);
         current_temp=temp(temperature_index);// Extract temperature of the replica
-        NumericVector output_current_X(p);
-        NumericVector current_X=X(_,replica);
-        IIT_visit_neighbors visit_current_X(current_X,
-                                            Q_mat_R,
-                                            bal_func,
-                                            current_temp,
-                                            theta,
-                                            output_current_X,
-                                            dim_size,
-                                            number_modes);
-        parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+        delta_current_X=delta_cache(_,replica);
+        current_X=X(_,replica);
+        current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the current state
         
-        ////Sample Proportionally
-        //Get random uniforms
-        arma::Col<double> u_random(p,fill::randu);
-        NumericVector u=Rcpp::wrap(u_random);
-        //Compute the needed values
-        NumericVector choose_min=log(-log(u)) - (output_current_X);
-        //Find the index of the minimum entry
-        GetMin min_coord(choose_min);
-        parallelReduce(0,dim_size,min_coord);
-        
+
         //// Check distance to modes
         for(int mode_counter=0;mode_counter<num_modes;mode_counter++){
           double dist_mode=sum(abs(current_X-Q_mat_R(_,mode_counter)));
@@ -1938,9 +1921,42 @@ List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,
           }
         }
         
+        ////////// Process to update replica
+        // First apply balancing function to the delta
+        NumericVector output_current_X(p);
+        for(int k=0;k<p;k++){
+          output_current_X(k)=apply_bal_func(delta_current_X(k)*current_temp,bal_func);
+        }
+        ////Sample Proportionally
+        //Get random uniforms
+        arma::Col<double> u_random(p,fill::randu);
+        NumericVector u=Rcpp::wrap(u_random);
+        //Compute the needed values
+        NumericVector choose_min=log(-log(u)) - (output_current_X);
+        //Find the index of the minimum entry
+        GetMin min_coord(choose_min);
+        parallelReduce(0,dim_size,min_coord);
         //Swap that coordinate
         X(min_coord.min_index,replica)=1-X(min_coord.min_index,replica);
-        // X.col(replica)=vec(output(0)); //Update current state of the chain
+        
+        ////////// Finish updating replica
+        
+        //Now evaluate the neighbors, to update delta
+        current_X=X(_,replica);//Get the new X after performing update
+        current_loglik=loglik_R(current_X,Q_mat_R,theta);//Evaluate loglikelihood for the new state after update
+        NumericVector update_delta_current_X(p);
+        IIT_visit_neighbors_cache visit_current_X(current_X,
+                                                  Q_mat_R,
+                                                  bal_func,
+                                                  theta,
+                                                  current_loglik,
+                                                  update_delta_current_X,
+                                                  dim_size,
+                                                  number_modes);
+        parallelFor(0,dim_size,visit_current_X);//Apply ParallelFor
+        //Store the cached delta
+        delta_cache(_, replica) = update_delta_current_X;
+        
       }//End loop to update replicas
       
       //// Start replica swap process
@@ -1968,60 +1984,26 @@ List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,
           size_t index_t_1=std::distance(index_process.begin(), find_t_1);
           Xtemp_from=X(_,index_t);
           Xtemp_to=X(_,index_t_1);
-          
+          delta_temp_from=delta_cache(_,t);
+          delta_temp_to=delta_cache(_,t+1);
           
           //// Optional Computation of Z factors to correct bias
           double Z_fact_correc=1;//to temporarily store Z_factor correction
           if(bias_fix){
-            //Declare vector to store info of visiting neighbors
-            NumericVector output_Z_v11(p); 
-            NumericVector output_Z_v22(p); 
-            NumericVector output_Z_v12(p); 
-            NumericVector output_Z_v21(p); 
-            //// Declare constructor to visit all neighbors
-            IIT_visit_neighbors Z_v11(Xtemp_from,
-                                      Q_mat_R,
-                                      bal_func,
-                                      temp(t),
-                                      theta,
-                                      output_Z_v11,
-                                      dim_size,
-                                      number_modes);
-            IIT_visit_neighbors Z_v22(Xtemp_to,
-                                      Q_mat_R,
-                                      bal_func,
-                                      temp(t+1),
-                                      theta,
-                                      output_Z_v22,
-                                      dim_size,
-                                      number_modes);
-            IIT_visit_neighbors Z_v12(Xtemp_from,
-                                      Q_mat_R,
-                                      bal_func,
-                                      temp(t+1),
-                                      theta,
-                                      output_Z_v12,
-                                      dim_size,
-                                      number_modes);
-            IIT_visit_neighbors Z_v21(Xtemp_to,
-                                      Q_mat_R,
-                                      bal_func,
-                                      temp(t),
-                                      theta,
-                                      output_Z_v21,
-                                      dim_size,
-                                      number_modes);
-            //// Apply ParallelFor
-            parallelFor(0,dim_size,Z_v11);
-            parallelFor(0,dim_size,Z_v22);
-            parallelFor(0,dim_size,Z_v12);
-            parallelFor(0,dim_size,Z_v21);
+            
+            //Apply temperature and balancing function
+            for(int k=0;k<p;k++){
+              Z_v11(k)=apply_bal_func(delta_temp_from(k)*temp(t),bal_func);
+              Z_v22(k)=apply_bal_func(delta_temp_to(k)*temp(t+1),bal_func);
+              Z_v12(k)=apply_bal_func(delta_temp_from(k)*temp(t+1),bal_func);
+              Z_v21(k)=apply_bal_func(delta_temp_to(k)*temp(t),bal_func);
+            }
             
             //// Declare constructor to add log-probabilities
-            SumExp sum_Z11(output_Z_v11);
-            SumExp sum_Z22(output_Z_v22);
-            SumExp sum_Z12(output_Z_v12);
-            SumExp sum_Z21(output_Z_v21);
+            SumExp sum_Z11(Z_v11);
+            SumExp sum_Z22(Z_v22);
+            SumExp sum_Z12(Z_v12);
+            SumExp sum_Z21(Z_v21);
             //// Get the sum of probabilities
             parallelReduce(0,dim_size,sum_Z11);
             parallelReduce(0,dim_size,sum_Z22);
@@ -2045,7 +2027,7 @@ List PT_IIT_sim_cached(int p,int startsim,int endsim, int numiter, int iterswap,
             do_swap.elem(find(index_process==t)).ones();
             do_swap.elem(find(index_process==t+1)).ones();
           }
-        }
+        }//END for loop that runs over temperature indexes to swap
         resulting_swap=epsilon_indic % prop_swap % do_swap;
         // Rcpp::Rcout <<"Resulting swap "<< resulting_swap << std::endl;
         index_process+=resulting_swap;
