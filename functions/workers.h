@@ -219,8 +219,6 @@ struct IIT_visit_neighbors_cache : public Worker
 
 
 
-
-
 struct Ratio_probabilities : public Worker
 {
   //// Data
