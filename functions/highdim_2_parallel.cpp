@@ -1482,6 +1482,14 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
             if(accept_jump){
               X(chosen_coord_single,replica)=1-X(chosen_coord_single,replica);   
             }
+            //For the acceptance-rejection we update the bound after trying the jump
+            if(bal_func==1){
+              //If we are using MIN balancing function we don't need to update the bounding constant.
+            }else{
+              //Update the vector of bounding constants
+              //Considering the previous constant and the BF applied to the ratio of probabilities 
+              log_bound_vector(temperature_index)=ret_max(apply_bal_func(single_step_output(2),bal_func),log_bound_vector(temperature_index),0);  
+            }
           }
           
           ///// Updating before the next iteration of the loop
