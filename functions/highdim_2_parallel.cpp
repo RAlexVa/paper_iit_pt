@@ -1324,6 +1324,7 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
           }else{//For the hotter temperatures we use step by step update
             //// Process to perform step by step instead of rejection free steps     
             // single_step_update(NumericVector currentX, NumericMatrix Q,int p, int bal_func, double current_temp, double theta, double current_log_bound)
+            current_log_bound=log_bound_vector(temperature_index);//Update the current log bound
             single_step_output=single_step_update(current_X,Q_mat_R,p,bal_func,current_temp,theta,current_log_bound);
             new_samples=1;
             bool accept_jump=single_step_output(0);
