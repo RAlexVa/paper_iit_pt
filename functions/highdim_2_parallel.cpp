@@ -296,6 +296,15 @@ double apply_bal_func(double x,const int chosen){
     return -1000; // Default return for unknown operation
   }
 }
+double apply_bal_func_bounded(double x,double log_bound,int bal_func){
+  if(bal_func==1){
+    return bf_min(x);//Apply min balancing function ignoring the log-bound
+  }else   if(bal_func==2){
+    return bound_sq(x,log_bound); 
+  }else{
+    Rcpp::Rcout <<" The balancing function is incorrect (bal_func_bounded_internal)"<< std::endl;
+  }
+}
 // [[Rcpp::export]]
 double loglik_exptail(const arma::vec& X,const arma::mat& M,const double& theta){
   // double theta=3;
