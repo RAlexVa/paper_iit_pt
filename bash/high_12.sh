@@ -27,7 +27,7 @@ srun --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
 
     if (( SEED <= TOTAL_SEEDS )); then
 
-        Rscript --vanilla codes/highd_seeded.R.R "$FIXED_INPUT" "$SEED" \
+        Rscript --vanilla codes/highd_seeded.R "$FIXED_INPUT" "$SEED" \
             > "output_${SEED}_${SLURM_ARRAY_JOB_ID}.log" \
             2> "error_${SEED}_${SLURM_ARRAY_JOB_ID}.log"
 
