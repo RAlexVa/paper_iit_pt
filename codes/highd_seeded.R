@@ -4,6 +4,11 @@ library(RcppArmadillo)
 library(dplyr, warn.conflicts = F)
 library(readr)
 
+# Defining the number of cores to use
+library(RcppParallel)
+n_threads <- as.integer(Sys.getenv("SLURM_CPUS_PER_TASK", "16"))
+setThreadOptions(numThreads = n_threads)
+cat("Configured number of threads:", n_threads, "\n")
 
 ##### Uses different files #####
 # For gset problems
