@@ -63,7 +63,7 @@ create_sh_trillium <- function(numbers,
                             hours=12,
                             output_dir = "bash",
                             name_file="default",
-                            name_code="highd_seeded.R") {
+                            name_code="highd_seeded") {
   # Ensure output directory exists
   if (!dir.exists(output_dir)) {
     dir.create(output_dir, recursive = TRUE)
