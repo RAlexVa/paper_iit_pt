@@ -57,6 +57,79 @@ Rscript --vanilla codes/CODE_NAME $FIXED_INPUT $SLURM_ARRAY_TASK_ID
   }
 }
 
+
+create_sh_trillium <- function(numbers,
+                            prefix = "high",
+                            hours=12,
+                            output_dir = "bash",
+                            name_file="default",
+                            name_code="highd_seeded.R") {
+  # Ensure output directory exists
+  if (!dir.exists(output_dir)) {
+    dir.create(output_dir, recursive = TRUE)
+  }
+  
+  for (i in seq_along(numbers)) {
+    filename <- file.path(output_dir, paste0(prefix, "_", i, ".sh"))
+    
+    content <- r"(#!/bin/bash
+#SBATCH --job-name=NAMEFILE
+#SBATCH --output=output_%a_%A.log
+#SBATCH --error=error_%a_%A.log
+#SBATCH --time=HOURS:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=10
+#SBATCH --cpus-per-task=19
+#SBATCH --array=1-10
+#SBATCH --mail-user=alexander.valencia@mail.utoronto.ca
+#SBATCH --mail-type=BEGIN,END,FAIL
+
+module load r/4.5.0
+
+export FIXED_INPUT=PLACEHOLDER
+export TOTAL_SEEDS=100
+
+# Avoid nested parallelism
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+
+# Run simulations concurrently
+srun --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
+
+    SEED=$(( (SLURM_ARRAY_TASK_ID - 1) * SLURM_NTASKS + SLURM_PROCID + 1 ))
+
+    if (( SEED <= TOTAL_SEEDS )); then
+
+        Rscript --vanilla codes/CODE_NAME.R "$FIXED_INPUT" "$SEED" \
+            > "output_${SEED}_${SLURM_ARRAY_JOB_ID}.log" \
+            2> "error_${SEED}_${SLURM_ARRAY_JOB_ID}.log"
+
+    fi
+'
+
+)"
+    # Replace the placeholder with the actual number
+    content <- gsub("PLACEHOLDER", numbers[i], content)
+    content <- gsub("HOURS", hours, content)
+    content <- gsub("NAMEFILE", name_file, content)
+    content <- gsub("CODE_NAME", name_code, content)
+    
+    conx = file(filename, open="wb")
+    write(content, conx)
+    close(conx)
+    
+    
+    cat("Created:", filename, "\n")
+  }
+}
+
+numbers <- c(1200:1216)
+create_sh_trillium(numbers)
+
+
+
+
 # Usage with your example vector
 numbers <- c(700:703)
 create_sh_files(numbers,
