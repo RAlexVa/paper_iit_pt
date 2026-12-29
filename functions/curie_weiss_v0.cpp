@@ -805,6 +805,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   ret["swap_rate"]=swap_rate;
   ret["time_taken"]=time_taken;
   ret["initial_X"]=initialX;
+  ret["last_X"]=X;
+  ret["last_index_process"]=index_process:
   ret["iter_to_measure"]=iter_to_measure;
   ret["measured_weight_modes"]=measured_weight_modes;
   ret["time_weight_modes"]=time_weight_modes;
