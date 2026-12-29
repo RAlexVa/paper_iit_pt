@@ -2593,32 +2593,47 @@ ss <- PT_IIT_sim(1,1,1,
                  temp_vec,2,TRUE,"",
                  0,0,0,0,T,1,F)
 
-X <- rbinom(2000,1,0.2)
-loglik(X)
 
-library(microbenchmark)
-microbenchmark(
-  loglik(X),
-  times = 2000
-)
+####### TESTING CURIE-WEISS MODEL V1######## 
+library(Rcpp)
+Rcpp::sourceCpp("functions/curie_weiss_v1.cpp")
+################
 
-cf <- function(X){
-  current_loglik <- loglik(X)
-  vv <- c()
-  for(i in 1:length(X)){
-    tempX=X
-    tempX[i] <- 1-tempX[i]
-    
-    vv[i] <- loglik(tempX)-current_loglik;
+temp_vec <- c(1,0.981195408183
+              ,0.963104956045
+              ,0.945578446875
+              ,0.928775168053
+              ,0.912532105543
+              ,0.896802382187
+              ,0.881529182473
+              ,0.866893492128
+              ,0.852713741785
+              ,0.838912898184
+              ,0.825562902926
+              ,0.81263523053
+              ,0.800088051229
+              ,0.787958695561
+              ,0.776184107569
+              ,0.764773478373
+              ,0.753692235039
+              ,0.742921957855
+              ,0.732549418985
+              ,0.722620688493
+              ,0.713029119095
+              ,0.703569262968
+              ,0.693677106228
+              ,0.682302147177
+              ,0.66728766332
+              ,0.644222165826
+              ,0.60103928489
+              ,0.509378879989
+              ,0.3)
 
-  }
-  return(vv)
-}
-
-check <- cf(X)
-
-library(microbenchmark)
-microbenchmark(
-  cf(X),
-  times = 2000
-)
+numiter <- 10000
+burn_in <- 3000
+iter_swap <- 300
+set.seed(123)
+ss <- PT_IIT_sim(1,1,1,
+                 numiter,iter_swap,burn_in,
+                 temp_vec,2,TRUE,"",
+                 0,0,0,0,T,1,F)
