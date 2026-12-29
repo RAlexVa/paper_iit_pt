@@ -18,3 +18,4 @@ inputs/simulation_details_highd_bk.csv
 results/*sim*.Rds
 .Rproj*
 .Rhistory
+*.sh
