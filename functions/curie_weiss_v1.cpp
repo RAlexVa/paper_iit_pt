@@ -415,7 +415,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   // const std::size_t number_modes = static_cast <size_t> (num_modes); 
   ///// Matrix to store estimated weights of the modes.
   //This is only for 1 simulation
-  int number_measurements=5;//50000;
+  int number_measurements=50000;//5;
   int total_iter=numiter+burn_in;
   arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
   
