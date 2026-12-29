@@ -58,7 +58,7 @@ Rscript --vanilla codes/CODE_NAME $FIXED_INPUT $SLURM_ARRAY_TASK_ID
 }
 
 
-create_sh_trillium <- function(numbers,
+create_sh_trillium_10nodes <- function(numbers,
                             prefix = "high",
                             hours=12,
                             output_dir = "bash",
@@ -123,6 +123,83 @@ srun --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
     cat("Created:", filename, "\n")
   }
 }
+
+create_sh_trillium_single_node <- function(numbers,
+                               file_id=F,
+                               prefix = "cw",
+                               hours = 15,
+                               output_dir = "bash",
+                               name_file = "default",
+                               name_code = "cw",
+                               first_seed = 1) {
+  
+  if (!dir.exists(output_dir)) {
+    dir.create(output_dir, recursive = TRUE)
+  }
+  id_files <- c()
+  if(file_id){
+    id_files <- numbers
+  }else{
+    id_files <- seq_along(numbers)
+  }
+  
+  for (i in seq_along(numbers)) {
+    
+    filename <- file.path(output_dir, paste0(prefix, "_", id_files[i], ".sh"))
+    
+    content <- r"(#!/bin/bash
+#SBATCH --job-name=NAMEFILE
+#SBATCH --output=output_%j.log
+#SBATCH --error=error_%j.log
+#SBATCH --time=HOURS:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks=10
+#SBATCH --cpus-per-task=19
+#SBATCH --mail-user=alexander.valencia@mail.utoronto.ca
+#SBATCH --mail-type=BEGIN,END,FAIL
+
+module load r/4.5.0
+
+export FIXED_INPUT=PLACEHOLDER
+export FIRST_SEED=SEEDPLACE
+
+# Avoid nested parallelism
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+
+# Run 10 simulations concurrently
+srun --ntasks=10 --cpus-per-task=19 --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
+
+    SEED=$(( FIRST_SEED + SLURM_PROCID ))
+
+    Rscript --vanilla codes/CODE_NAME.R "$FIXED_INPUT" "$SEED" \
+        > "output_${SEED}_${SLURM_JOB_ID}.log" \
+        2> "error_${SEED}_${SLURM_JOB_ID}.log"
+'
+
+)"
+    
+    content <- gsub("PLACEHOLDER", numbers[i], content)
+    content <- gsub("HOURS", hours, content)
+    content <- gsub("NAMEFILE", name_file, content)
+    content <- gsub("CODE_NAME", name_code, content)
+    content <- gsub("SEEDPLACE", first_seed, content)
+    
+    conx <- file(filename, open = "wb")
+    write(content, conx)
+    close(conx)
+    
+    cat("Created:", filename, "\n")
+  }
+}
+
+
+numbers <- c(1216:1231)
+create_sh_trillium_single_node(numbers)
+
+numbers <- c(1235:1250)
+create_sh_trillium_single_node(numbers, file_id=T,hours=12)
 
 numbers <- c(1200:1216)
 create_sh_trillium(numbers)
