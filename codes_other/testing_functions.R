@@ -2629,11 +2629,33 @@ temp_vec <- c(1,0.981195408183
               ,0.509378879989
               ,0.3)
 
-numiter <- 10000
-burn_in <- 3000
-iter_swap <- 300
+numiter <- 100
+burn_in <- 30
+iter_swap <- 5
 set.seed(123)
 ss <- PT_IIT_sim(1,1,1,
                  numiter,iter_swap,burn_in,
                  temp_vec,2,TRUE,"",
                  0,0,0,0,T,1,F)
+
+rm(list=ls())
+library(microbenchmark)
+library(Rcpp)
+Rcpp::sourceCpp("functions/curie_weiss_v0.cpp")
+Rcpp::sourceCpp("functions/curie_weiss_v1.cpp")
+
+
+res <- microbenchmark(
+  cw0=PT_IIT_sim_cw0(1,1,1,numiter,iter_swap,burn_in,temp_vec,2,TRUE,"",0,0,0,0,T,1,F),
+  cw1=PT_IIT_sim_cw1(1,1,1,numiter,iter_swap,burn_in,temp_vec,2,TRUE,"",0,0,0,0,T,1,F),
+  times   = 100L
+)
+
+# Results:
+# res
+# Unit: seconds
+# expr      min       lq     mean   median       uq      max neval
+# cw0 2.654232 2.671317 2.709917 2.685377 2.723635 3.105101   100
+# cw1 1.622029 1.649540 1.679842 1.661838 1.673497 1.964198   100
+
+# So cw1 should take about 60% of the time
