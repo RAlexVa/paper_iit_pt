@@ -38,7 +38,7 @@ struct IIT_visit_neighbors : public Worker
   
   
   //Declaring functions from the main script
-  double loglik(const arma::vec& X, const double Ma, const double Mb);
+  double loglik(const double Ma, const double Mb);
   double apply_bal_func(double x,const int bal_func);
   //// Main constructor
   IIT_visit_neighbors(
@@ -63,24 +63,23 @@ struct IIT_visit_neighbors : public Worker
   //// Operator
   void operator()(std::size_t begin, std::size_t end){
     //First transform all the inputs
-    arma::Col<double> X = convert_X();
-    arma::Col<double> temp_X=X; //Only create a copy once
+    arma::Col<double> temp_X=convert_X(); //Only create a copy once
     // int dim_p_int = X.n_rows;
     for(std::size_t k = begin; k < end;k++){ // For for each neighbor
       double delta = 2.0 * (1.0 - 2.0 * temp_X(k));
       double copyMa=Ma; 
       double copyMb=Mb;
-      temp_X(k)=1-temp_X(k);//Switch the nth coordinate
+      // temp_X(k)=1-temp_X(k);//Switch the nth coordinate
       if (k < (dim_p/2)) {
         copyMa += delta;
       } else {
         copyMb += delta;
       }
-      double mid_step=loglik(temp_X,copyMa,copyMb)-logpi_current;
+      double mid_step=loglik(copyMa,copyMb)-logpi_current;
       // double mid_step=loglik(temp_X)-logpi_current;
       output[k]=apply_bal_func(mid_step*temperature,bal_func);
       //Reverse the coordinate
-      temp_X(k) = 1.0 - temp_X(k);
+      // temp_X(k) = 1.0 - temp_X(k);
     }// End for loop
     
   }//End operator
@@ -109,7 +108,7 @@ struct IIT_visit_bounded : public Worker
     return arma::vec(X_n.begin(), dim_p, true);
   }
   //Declaring functions from the main script
-  double loglik(const arma::vec& X, const double Ma, const double Mb);
+  double loglik(const double Ma, const double Mb);
   double apply_bal_func_bounded(double x,double log_bound,int bal_func);
   //// Main constructor
   IIT_visit_bounded(
@@ -136,24 +135,23 @@ struct IIT_visit_bounded : public Worker
   //// Operator
   void operator()(std::size_t begin, std::size_t end){
     //First transform all the inputs
-    arma::Col<double> X = convert_X_bounded();
-    arma::Col<double> temp_X=X; //Only create a copy once
+    arma::Col<double> temp_X=convert_X_bounded(); //Only create a copy once
     // int dim_p_int = X.n_rows;
     for(std::size_t k = begin; k < end;k++){ // For for each neighbor
       double delta = 2.0 * (1.0 - 2.0 * temp_X(k));
       double copyMa=Ma; 
       double copyMb=Mb;
-      temp_X(k)=1-temp_X(k);//Switch the nth coordinate
+      // temp_X(k)=1-temp_X(k);//Switch the nth coordinate
       if (k < (dim_p/2)) {
         copyMa += delta;
       } else {
         copyMb += delta;
       }
-      double mid_step=loglik(temp_X,copyMa,copyMb)-logpi_current;
+      double mid_step=loglik(copyMa,copyMb)-logpi_current;
       // double mid_step=loglik(temp_X)-logpi_current;
       output[k]=apply_bal_func_bounded(mid_step*temperature,log_bound,bal_func);
       //Reverse the coordinate
-      temp_X(k) = 1.0 - temp_X(k);
+      // temp_X(k) = 1.0 - temp_X(k);
     }// End for loop
     
   }//End operator

@@ -221,8 +221,8 @@ double loglik_woM(const arma::vec& X)
   double t_Ma = 0.0;
   double t_Mb = 0.0;
   //Compute the Ma and Mb based on 0 and 1
-  for (int i = 0; i < n; i++) {t_Ma += X(i);}
-  for (int i = n; i < 2*n; i++) {t_Mb += X(i);}
+  for (arma::uword i = 0; i < n; i++) {t_Ma += X(i);}
+  for (arma::uword i = n; i < 2*n; i++) {t_Mb += X(i);}
   //Transform them based on -1 and +1
   double Ma = 2.0 * t_Ma - nd;
   double Mb = 2.0 * t_Mb - nd;
@@ -231,21 +231,21 @@ double loglik_woM(const arma::vec& X)
                           + (K * Ma * Mb / nd) + ha * Ma + hb * Mb);
 }
 
-double loglik(const arma::vec& x, const double Ma, const double Mb)
+double loglik(const double Ma, const double Mb)
 {
   return beta_loglik * (J * (Ma * Ma + Mb * Mb - 2.0 * nd) / (2.0 * nd)
                           + (K * Ma * Mb / nd) + ha * Ma + hb * Mb);
 }
 
 // [[Rcpp::export]]
-double loglik_R(NumericVector& X, const double Ma, const double Mb){
+double loglik_R(const double Ma, const double Mb){
   // int dim_x = X.length();
   // arma::Col<double> VEC(dim_x);
   // //We don't actually use X in the likelihood, everything is with Ma and Mb
   // for(int r=0;r<dim_x;r++){//For loop for rows
   //   VEC(r)=X(r);
   // }
-  return(loglik({},Ma,Mb));
+  return(loglik(Ma,Mb));
 }
 
 // double loglik_R(NumericVector& X){
@@ -294,16 +294,16 @@ arma::vec measurement_iterations(int n, int m) {
 }
 
 ///Definition of functions for the workers
-double IIT_visit_neighbors::loglik(const arma::vec& X, const double Ma, const double Mb){
-  return ::loglik(X,Ma,Mb);
+double IIT_visit_neighbors::loglik( const double Ma, const double Mb){
+  return ::loglik(Ma,Mb);
 }
 
 double IIT_visit_neighbors::apply_bal_func(double x,const int bal_func){
   return ::apply_bal_func(x,bal_func);
 }
 
-double IIT_visit_bounded::loglik(const arma::vec& X, const double Ma, const double Mb){
-  return ::loglik(X,Ma,Mb);
+double IIT_visit_bounded::loglik( const double Ma, const double Mb){
+  return ::loglik(Ma,Mb);
 }
 
 double IIT_visit_bounded::apply_bal_func_bounded(double x,double log_bound,int bal_func){
@@ -316,7 +316,7 @@ double IIT_visit_bounded::apply_bal_func_bounded(double x,double log_bound,int b
 List single_step_update(NumericVector currentX, const double Ma, const double Mb,int p, int bal_func, double current_temp, double current_log_bound){
   NumericVector newX=clone(currentX);
   
-  double current_loglik=loglik_R(currentX,Ma,Mb);
+  double current_loglik=loglik_R(Ma,Mb);
   double rand_val = arma::randu(); // Random value in [0, 1)
   int random_neighbor = static_cast<arma::uword>(rand_val * p); // Scale to [0, p) and cast to int
   
@@ -330,9 +330,9 @@ List single_step_update(NumericVector currentX, const double Ma, const double Mb
     copyMb += delta;
   }
   
-  newX(random_neighbor) = 1-newX(random_neighbor); // Update coordinate
+  // newX(random_neighbor) = 1-newX(random_neighbor); // Update coordinate
   //Update Ma,Mb
-  double new_loglik=loglik_R(newX,copyMa,copyMb);
+  double new_loglik=loglik_R(copyMa,copyMb);
   
   double logratio_probs = current_temp*(new_loglik - current_loglik);
   
@@ -496,7 +496,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
         
         current_Ma=Ma(replica);
         current_Mb=Mb(replica);
-        double logpi_current=loglik(current_X,current_Ma,current_Mb);
+        double logpi_current=loglik(current_Ma,current_Mb);
         // double logpi_current=loglik_R(current_X);
         IIT_visit_neighbors visit_current_X(current_X,
                                             bal_func,
@@ -564,8 +564,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
           double Mb_from=Mb(t);
           double Mb_to=Mb(t+1);
           
-          double loglik_from=loglik_R(Xtemp_from,Ma_from,Mb_from);
-          double loglik_to=loglik_R(Xtemp_to,Ma_to,Mb_to);
+          double loglik_from=loglik_R(Ma_from,Mb_from);
+          double loglik_to=loglik_R(Ma_to,Mb_to);
           
           //// Optional Computation of Z factors to correct bias
           double Z_fact_correc=1;//to temporarily store Z_factor correction
@@ -668,7 +668,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
         NumericVector current_X=X(_,replica);
         current_Ma=Ma(replica);
         current_Mb=Mb(replica);
-        double logpi_current=loglik(current_X,current_Ma,current_Mb);
+        double logpi_current=loglik(current_Ma,current_Mb);
         // double logpi_current=loglik_R(current_X);
         
         IIT_visit_neighbors visit_current_X(current_X,
@@ -754,8 +754,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
           double Mb_from=Mb(index_t);
           double Mb_to=Mb(index_t_1);
           
-          double loglik_from=loglik_R(Xtemp_from,Ma_from,Mb_from);
-          double loglik_to=loglik_R(Xtemp_to,Ma_to,Mb_to);
+          double loglik_from=loglik_R(Ma_from,Mb_from);
+          double loglik_to=loglik_R(Ma_to,Mb_to);
           
           //// Optional Computation of Z factors to correct bias
           double Z_fact_correc=1;//to temporarily store Z_factor correction
@@ -862,6 +862,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   ret["swap_rate"]=swap_rate;
   ret["time_taken"]=time_taken;
   ret["initial_X"]=initialX;
+  ret["last_X"]=X;
+  ret["last_index_process"]=index_process;
   ret["iter_to_measure"]=iter_to_measure;
   ret["measured_weight_modes"]=measured_weight_modes;
   ret["time_weight_modes"]=time_weight_modes;
