@@ -58,6 +58,12 @@ run_highd <- function(list_ids,unique_id=1){
         p <- unique(parameters|> filter(id %in% list_ids) |> pull(p));
         file_matrix <- "NA";
       }
+      if(tot_models=="cw" ){
+        Rcpp::sourceCpp("functions/curie_weiss_v0.cpp");
+        
+        p <- 2000;
+        file_matrix <- "NA";
+        }
     }
     #Start process for algorithms
     for(id_chosen in list_ids){
