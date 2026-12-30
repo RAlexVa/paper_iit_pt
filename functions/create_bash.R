@@ -128,6 +128,9 @@ create_sh_trillium_single_node <- function(numbers,
                                file_id=F,
                                prefix = "cw",
                                hours = 15,
+                               minutes=30,
+                               number_tasks=10,
+                               number_cpus=19,
                                output_dir = "bash",
                                name_file = "default",
                                name_code = "cw",
@@ -151,10 +154,10 @@ create_sh_trillium_single_node <- function(numbers,
 #SBATCH --job-name=NAMEFILE
 #SBATCH --output=output_%j.log
 #SBATCH --error=error_%j.log
-#SBATCH --time=HOURS:00:00
+#SBATCH --time=HOURS:MINUTES:00
 #SBATCH --nodes=1
-#SBATCH --ntasks=10
-#SBATCH --cpus-per-task=19
+#SBATCH --ntasks=NUMBERTASKS
+#SBATCH --cpus-per-task=NUMBERCPUS
 #SBATCH --mail-user=alexander.valencia@mail.utoronto.ca
 #SBATCH --mail-type=BEGIN,END,FAIL
 
@@ -168,8 +171,8 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 
-# Run 10 simulations concurrently
-srun --ntasks=10 --cpus-per-task=19 --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
+# Run NUMBERTASKS simulations concurrently
+srun --ntasks=NUMBERTASKS --cpus-per-task=NUMBERCPUS --cpu-bind=cores --kill-on-bad-exit=0 bash -c '
 
     SEED=$(( FIRST_SEED + SLURM_PROCID ))
 
@@ -185,6 +188,9 @@ srun --ntasks=10 --cpus-per-task=19 --cpu-bind=cores --kill-on-bad-exit=0 bash -
     content <- gsub("NAMEFILE", name_file, content)
     content <- gsub("CODE_NAME", name_code, content)
     content <- gsub("SEEDPLACE", first_seed, content)
+    content <- gsub("NUMBERTASKS", number_tasks, content)
+    content <- gsub("NUMBERCPUS", number_cpus, content)
+    content <- gsub("MINUTES", minutes, content)
     
     conx <- file(filename, open = "wb")
     write(content, conx)
@@ -196,7 +202,12 @@ srun --ntasks=10 --cpus-per-task=19 --cpu-bind=cores --kill-on-bad-exit=0 bash -
 
 
 numbers <- c(1216:1231)
-create_sh_trillium_single_node(numbers)
+create_sh_trillium_single_node(numbers,
+                               file_id=F,
+                               hours=7,
+                               minutes=30,
+                               number_tasks=12,
+                               number_cpus=16)
 
 numbers <- c(1235:1250)
 create_sh_trillium_single_node(numbers, file_id=T,hours=12)
