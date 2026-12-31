@@ -1211,6 +1211,9 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
             }
             
             if(accept_jump){
+              //Update magnetization
+              update_magnetization(chosen_coord_single,current_X,replica,Ma,Mb);
+              //Update state
               X(chosen_coord_single,replica)=1-X(chosen_coord_single,replica);   
             }
             //For the acceptance-rejection we update the bound after trying the jump
@@ -1395,6 +1398,9 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
               Rcpp::Rcout <<"ERROR:Temperature 1 (with index 0) is using SS-IIT after burn-in. This shouldn't be happening" << std::endl;
             }
             if(accept_jump){
+              //Update magnetization
+              update_magnetization(chosen_coord_single,current_X,replica,Ma,Mb);
+              //Update state
               X(chosen_coord_single,replica)=1-X(chosen_coord_single,replica);   
             }
             //For the acceptance-rejection we update the bound after trying the jump
