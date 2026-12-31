@@ -437,8 +437,10 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   ///// Matrix to store estimated weights of the modes.
   //This is only for 1 simulation
   int number_measurements=50000;//5;
-  int total_iter=numiter+burn_in;
-  arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
+  // int total_iter=numiter+burn_in;
+  // arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
+  arma::vec iter_to_measure=measurement_iterations(numiter,number_measurements);
+  if(number_measurements>numiter){number_measurements=numiter;}
   
   arma::mat measured_weight_modes(number_measurements,4);
   arma::vec time_weight_modes(number_measurements);
@@ -539,27 +541,29 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
         //Find the index of the minimum entry
         GetMin min_coord(choose_min);
         parallelReduce(0,dim_size,min_coord);
-        if(current_temp==1.0){//Measure weight only for the replica with temperature 1
-          SumExp get_sum(output_current_X);
-          parallelReduce(0,dim_size,get_sum);
-          double new_weight=p/get_sum.Z; //This is 1/Z
-          
-          //Update the weight of the current state, hence current magnetization
-          update_weight(current_Ma,current_Mb,new_weight, current_weight_modes);
-          // update_weight(current_X,new_weight, current_weight_modes);
-          //Check if we need to store the current weights
-          if(i==iter_to_measure(next_measure)){
-            //Store current weight
-            measured_weight_modes.row(next_measure)=current_weight_modes.t();
-            //check time
-            std::clock_t time_find_mode = std::clock();
-            double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
-            //store time
-            time_weight_modes(next_measure)=secs_find_mode;
-            //update next_measure
-            next_measure++;
-          }
-        }
+        ////// START MEASURING WEIGHT OF MODES////// 
+        // if(current_temp==1.0){//Measure weight only for the replica with temperature 1
+        //   SumExp get_sum(output_current_X);
+        //   parallelReduce(0,dim_size,get_sum);
+        //   double new_weight=p/get_sum.Z; //This is 1/Z
+        //   
+        //   //Update the weight of the current state, hence current magnetization
+        //   update_weight(current_Ma,current_Mb,new_weight, current_weight_modes);
+        //   // update_weight(current_X,new_weight, current_weight_modes);
+        //   //Check if we need to store the current weights
+        //   if(i==iter_to_measure(next_measure)){
+        //     //Store current weight
+        //     measured_weight_modes.row(next_measure)=current_weight_modes.t();
+        //     //check time
+        //     std::clock_t time_find_mode = std::clock();
+        //     double secs_find_mode = static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+        //     //store time
+        //     time_weight_modes(next_measure)=secs_find_mode;
+        //     //update next_measure
+        //     next_measure++;
+        //   }
+        // }
+        ////// END MEASURING WEIGHT OF MODES////// 
         //Update the values for Ma or Mb (i.e. the magnetization) considering the coordinate that will be flipped
         // update_magnetization(const int coord, const Rcpp::NumericVector& current_X, const int temp_replica,double& Ma, double& Mb)
         update_magnetization(min_coord.min_index,current_X,replica,Ma,Mb);
@@ -678,7 +682,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
     
     
     //// Start the loop for all iterations in simulation s
-    for(int i=burn_in;i<total_iter;i++){
+    for(int i=0;i<numiter;i++){
       if (i % 10000 == 1) {Rcpp::Rcout << "PT-IIT Simulation: " << s+startsim << " Iteration: " << i << std::endl;}
       // if (i % 10 == 1) {Rcpp::Rcout << "PT-IIT Simulation: " << s+startsim << " Iteration: " << i << std::endl;}
       
@@ -1003,9 +1007,12 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
   
   //This is only for 1 simulation
   int number_measurements=50000;//5;
-  int total_iter=total_replica_iterations+burn_in;
-  arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
-  if(number_measurements>total_iter){number_measurements=total_iter;}
+  // int total_iter=total_replica_iterations+burn_in;
+  // arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
+  arma::vec iter_to_measure=measurement_iterations(total_replica_iterations,number_measurements);
+  
+  // if(number_measurements>total_iter){number_measurements=total_iter;}
+  if(number_measurements>total_replica_iterations){number_measurements=total_replica_iterations;}
   // Rcpp::Rcout << "iter_to_measure.\n" <<iter_to_measure.t()<< std::endl;
   // Rcpp::Rcout << "total_iter.\n" <<total_iter<< std::endl;
   arma::mat measured_weight_modes(number_measurements,4);
@@ -1161,44 +1168,44 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
             //We use this number of new_samples to update the weight
             
             /////////START MEASURING WEIGHTS ////////////////
-            if(current_temp==1.0){//Measure weight only for the replica with temperature 1
-              //Check if we need to store the current weights
-              int proposed_new_total_samples_t0=total_samples_t0+new_samples;
-              ///////////////////////////////////////////////////////
-              int samples_accounted = total_samples_t0;
-              
-              while (next_measure < number_measurements && proposed_new_total_samples_t0 >= iter_to_measure(next_measure)) {
-                // Number of samples needed to reach the next measurement
-                int partial_weight_to_add =iter_to_measure(next_measure) - samples_accounted;
-                
-                // Update the weight of the current state
-                update_weight(current_Ma, current_Mb,partial_weight_to_add, current_weight_modes);
-                
-                // Store the cumulative weights
-                measured_weight_modes.row(next_measure) = current_weight_modes.t();
-                
-                // Store the time of measurement
-                std::clock_t time_find_mode = std::clock();
-                double secs_find_mode =static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
-                time_weight_modes(next_measure) = secs_find_mode;
-                // Update the number of samples already accounted for
-                samples_accounted += partial_weight_to_add;
-                
-                // Move to the next measurement
-                next_measure++;
-              }
-              
-              // Add all remaining samples after the last measurement reached
-              int remaining_weight_to_add = proposed_new_total_samples_t0 - samples_accounted;
-              
-              if (remaining_weight_to_add > 0) {
-                update_weight(current_Ma, current_Mb,remaining_weight_to_add, current_weight_modes);
-              }
-              ///////////////////////////////////////////////////////
-              
-              //Update the total number of samples obtained for temperature 1
-              total_samples_t0+=new_samples;
-            }
+            // if(current_temp==1.0){//Measure weight only for the replica with temperature 1
+            //   //Check if we need to store the current weights
+            //   int proposed_new_total_samples_t0=total_samples_t0+new_samples;
+            //   ///////////////////////////////////////////////////////
+            //   int samples_accounted = total_samples_t0;
+            //   
+            //   while (next_measure < number_measurements && proposed_new_total_samples_t0 >= iter_to_measure(next_measure)) {
+            //     // Number of samples needed to reach the next measurement
+            //     int partial_weight_to_add =iter_to_measure(next_measure) - samples_accounted;
+            //     
+            //     // Update the weight of the current state
+            //     update_weight(current_Ma, current_Mb,partial_weight_to_add, current_weight_modes);
+            //     
+            //     // Store the cumulative weights
+            //     measured_weight_modes.row(next_measure) = current_weight_modes.t();
+            //     
+            //     // Store the time of measurement
+            //     std::clock_t time_find_mode = std::clock();
+            //     double secs_find_mode =static_cast<double>(time_find_mode - start) / CLOCKS_PER_SEC;
+            //     time_weight_modes(next_measure) = secs_find_mode;
+            //     // Update the number of samples already accounted for
+            //     samples_accounted += partial_weight_to_add;
+            //     
+            //     // Move to the next measurement
+            //     next_measure++;
+            //   }
+            //   
+            //   // Add all remaining samples after the last measurement reached
+            //   int remaining_weight_to_add = proposed_new_total_samples_t0 - samples_accounted;
+            //   
+            //   if (remaining_weight_to_add > 0) {
+            //     update_weight(current_Ma, current_Mb,remaining_weight_to_add, current_weight_modes);
+            //   }
+            //   ///////////////////////////////////////////////////////
+            //   
+            //   //Update the total number of samples obtained for temperature 1
+            //   total_samples_t0+=new_samples;
+            // }
             /////////ENDS MEASURING WEIGHTS ////////////////
             
             if(update_state){
