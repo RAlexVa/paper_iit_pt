@@ -262,12 +262,12 @@ double loglik_R(const double Ma, const double Mb){
 arma::vec measurement_iterations(int n_iter, int m) {
   //n is total number of iterations 
   //m is number of measurements
-  if (m < 1){
+  if (n_iter < 1 || m < 1){
     throw std::invalid_argument("Require 1 <= measurments <= total iterations");
   }
   if(m >= n_iter){arma::vec output=regspace(0,n_iter-1);return output;}
   
-  if (m == 1){return {nd};}
+  if (m == 1){return {static_cast<double>(n_iter)};}
   
   arma::vec iterations(m);
   
