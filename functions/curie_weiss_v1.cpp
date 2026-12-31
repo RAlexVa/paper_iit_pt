@@ -1136,6 +1136,8 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
             // Rcpp::Rcout <<"after update=F, temperature = "<<current_temp<< std::endl;
             //At this point we have defined the final number of new_samples
             //We use this number of new_samples to update the weight
+            
+            /////////START MEASURING WEIGHTS ////////////////
             if(current_temp==1.0){//Measure weight only for the replica with temperature 1
               //Check if we need to store the current weights
               int proposed_new_total_samples_t0=total_samples_t0+new_samples;
@@ -1174,7 +1176,7 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
               //Update the total number of samples obtained for temperature 1
               total_samples_t0+=new_samples;
             }
-            
+            /////////ENDS MEASURING WEIGHTS ////////////////
             
             if(update_state){
               ////Sample Proportionally
