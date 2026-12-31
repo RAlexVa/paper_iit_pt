@@ -195,6 +195,27 @@ void update_magnetization(const std::size_t coord, const Rcpp::NumericVector& cu
     Mb(temp_replica) += delta;
   }
 }
+
+void check_magnetizations(const Rcpp::NumericMatrix& X,const arma::vec& Ma,const arma::vec& Mb){
+  
+  for (int r = 0; r < X.ncol(); r++) {
+    
+    double a = 0.0;
+    double b = 0.0;
+    
+    for (std::size_t k = 0; k < n; k++) {
+      a += X(k, r);
+      b += X(k + n, r);
+    }
+    
+    a = 2.0 * a - nd;
+    b = 2.0 * b - nd;
+    
+    if (a != Ma(r) || b != Mb(r)) {
+      Rcpp::stop("Magnetization mismatch in replica %d",r);
+    }
+  }
+}
 // 
 // void update_weight(NumericVector& X,const double new_weight, arma::vec& weights) {
 //   double t_Ma = 0.0;
@@ -652,6 +673,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
     
     /////////////////////// Finish burn-in period
     swap_count=0; //Reset swap count
+    //Check magnetization
+    check_magnetizations(X,Ma, Mb);
     
     
     //// Start the loop for all iterations in simulation s
@@ -1273,7 +1296,8 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
     max_log_bound_vector=log_bound_vector;
     swap_count=0; //Reset swap count
     
-    
+    //Check magnetization
+    check_magnetizations(X,Ma, Mb);
     
     //// Start the loop for all iterations in simulation s
     for(int i=0;i<total_swaps;i++){
