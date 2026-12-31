@@ -2633,6 +2633,10 @@ numiter <- 100
 burn_in <- 30
 iter_swap <- 5
 set.seed(123)
+# PT_IIT_sim(int p,int startsim,int endsim,
+# int numiter, int iterswap,int burn_in,
+# vec temp, int bal_func, bool bias_fix,const std::string& filename,
+# int num_states_visited,const std::vector<int>& starting_coord, double theta, int num_modes, bool first_replica, int matrix_id, bool check_dist_modes)
 ss <- PT_IIT_sim(1,1,1,
                  numiter,iter_swap,burn_in,
                  temp_vec,2,TRUE,"",
@@ -2674,9 +2678,9 @@ Rcpp::sourceCpp("functions/curie_weiss_v1.cpp")
 # double theta, int num_modes, int temps_rf,
 # bool first_replica, int matrix_id, bool check_dist_modes)
 
-total_swap <- 2000
-interswap <- 200
-burnin <- 300000
+total_swap <- 20
+interswap <- 1000
+burnin <- 30000
 temp_vec <- c(1,0.981034111886,0.962914658037,0.945440717436
               ,0.928550369895,0.912217096535,0.8965323586,0.881390656701
               ,0.866661560062,0.852393769826,0.838571617295,0.825250213634
