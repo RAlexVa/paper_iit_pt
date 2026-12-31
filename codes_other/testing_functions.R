@@ -2674,18 +2674,20 @@ Rcpp::sourceCpp("functions/curie_weiss_v1.cpp")
 # double theta, int num_modes, int temps_rf,
 # bool first_replica, int matrix_id, bool check_dist_modes)
 
-total_swap <- 100
+total_swap <- 2000
 interswap <- 200
-burnin <- 10000
-temp_vec <- c(1,0.981195408183,0.963104956045,0.945578446875,0.928775168053
-              ,0.912532105543,0.896802382187,0.881529182473,0.866893492128
-              ,0.852713741785,0.838912898184,0.825562902926,0.81263523053
-              ,0.800088051229,0.787958695561,0.776184107569,0.764773478373
-              ,0.753692235039,0.742921957855,0.732549418985,0.722620688493
-              ,0.713029119095,0.703569262968,0.693677106228,0.682302147177
-              ,0.66728766332,0.644222165826,0.60103928489,0.509378879989,0.3)
+burnin <- 300000
+temp_vec <- c(1,0.981034111886,0.962914658037,0.945440717436
+              ,0.928550369895,0.912217096535,0.8965323586,0.881390656701
+              ,0.866661560062,0.852393769826,0.838571617295,0.825250213634
+              ,0.81229027753,0.799724434745,0.787548842938,0.775747972251
+              ,0.764240055951,0.753161619428,0.742408258602,0.732051795685
+              ,0.722115362247,0.712561427548,0.703105131955,0.693149355854
+              ,0.681719403057,0.666786128639,0.643611344876,0.600403367536
+              ,0.507931633043,0.3)
 bal_func <- 2
 temps_rf <- 2
+set.seed(1)
 current_time <- Sys.time()
 check <- PT_a_IIT_sim(2000,1,1,
                       total_swap,interswap,burnin,
@@ -2694,5 +2696,25 @@ check <- PT_a_IIT_sim(2000,1,1,
                       0,0,temps_rf,
                       FALSE,0,FALSE)
 Sys.time()-current_time
+# measurement_iterations(total_swap*interswap + burnin,5)
+check$time_taken
+tail(check$measured_weight_modes)
+head(check$measured_weight_modes)
+check$measured_weight_modes[50000,]/sum(check$measured_weight_modes[50000,])
+#Measuring since burn-in we get
+#0.002230011 0.003595018 0.987974940 0.006200031
+#Measuring without considering burn-in (actually should be the same LOL)
+check$measured_weight_modes[47160,]/sum(check$measured_weight_modes[47160,])
+# 0.0000000 1 0.0000000 0.0000000
+#True distribution is
+# 0.39999908 0.29999965 0.20000090	0.10000037
+
+
+#   Mode	Exact probability	Mean \(m_a\)	Mean \(m_b\)
+# (+,+)	0.39999908	0.857805	0.857702
+# (+,−)	0.29999965	0.857909	−0.857554
+# (−,+)	0.20000090	−0.857450	0.857805
+# (−,−)	0.10000037	−0.857346	−0.857450
+
 
 
