@@ -1494,7 +1494,7 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
     time_taken[s] = duration;
     // Store result of the simulation
     // vec temp_rate=swap_success / swap_total;
-    vec temp_rate=swap_success / final_swap;
+    vec temp_rate=swap_success / (final_swap/2.0);
     Rcpp::Rcout << "Swap count: " << swap_count<< std::endl;
     // Rcpp::Rcout << "Final swap: " << final_swap<< std::endl;
     swap_rate.row(s)=temp_rate.t();
