@@ -176,7 +176,6 @@ constexpr double K = -9.1877e-5, ha = 3.4821e-4, hb = 1.9063e-4;
 // Block magnetizations: M = 2 * (number of ones) - n
 
 void update_weight(const double Ma,const double Mb,const double new_weight, arma::vec& weights) {
-
   
   int index = 2 * (Ma < 0) + (Mb < 0);
   // + + corresponds to 0
@@ -187,10 +186,8 @@ void update_weight(const double Ma,const double Mb,const double new_weight, arma
 }
 
 void update_magnetization(const std::size_t coord, const Rcpp::NumericVector& current_X, const int temp_replica,arma::vec& Ma, arma::vec& Mb) {
-
   
   double delta = 2.0 * (1.0 - 2.0 * current_X(coord));
-
   
   if (coord < n) {
     Ma(temp_replica) += delta;
@@ -229,7 +226,6 @@ double loglik_woM(const arma::vec& X)
   //Transform them based on -1 and +1
   double Ma = 2.0 * t_Ma - nd;
   double Mb = 2.0 * t_Mb - nd;
-
   
   return beta_loglik * (J * (Ma * Ma + Mb * Mb - 2.0 * nd) / (2.0 * nd)
                           + (K * Ma * Mb / nd) + ha * Ma + hb * Mb);
@@ -263,14 +259,12 @@ double loglik_R(const double Ma, const double Mb){
 // }
 
 // [[Rcpp::export]]
-arma::vec measurement_iterations(int n, int m) {
 arma::vec measurement_iterations(int n_iter, int m) {
   //n is total number of iterations 
   //m is number of measurements
   if (m < 1){
     throw std::invalid_argument("Require 1 <= measurments <= total iterations");
   }
-  if(m >= n){arma::vec output=regspace(0,n-1);return output;}
   if(m >= n_iter){arma::vec output=regspace(0,n_iter-1);return output;}
   
   if (m == 1){return {nd};}
@@ -278,13 +272,11 @@ arma::vec measurement_iterations(int n_iter, int m) {
   arma::vec iterations(m);
   
   iterations(0) = 1;
-  iterations(m-1) = n-1;
   iterations(m-1) = n_iter-1;
   
   for (int i = 1; i < m - 1; i++) {
     
     int proposed = std::round(
-      std::pow(static_cast<double>(n-1),
       std::pow(static_cast<double>(n_iter-1),
                static_cast<double>(i) / (m - 1))
     );
@@ -293,7 +285,6 @@ arma::vec measurement_iterations(int n_iter, int m) {
     int lower = iterations(i - 1) + 1;
     
     // Leave enough iterations for remaining measurements
-    int upper = n-1 - (m - 1 - i);
     int upper = n_iter-1 - (m - 1 - i);
     
     iterations(i) = std::min(upper, std::max(lower, proposed));
@@ -435,7 +426,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   
   std::vector<double> time_taken(total_sim); // vector to store the seconds each process took
   //// Start the loop for all simulations
-
+  
   for(int s=0;s<total_sim;s++){
     if(s>0){
       Rcpp::Rcout << "This code only considers 1 simulation, not more." << std::endl;
