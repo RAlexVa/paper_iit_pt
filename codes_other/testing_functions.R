@@ -2659,3 +2659,40 @@ res <- microbenchmark(
 # cw1 1.622029 1.649540 1.679842 1.661838 1.673497 1.964198   100
 
 # So cw1 should take about 60% of the time
+
+
+#### Testing CW with A-IIT #####
+library(Rcpp)
+
+Rcpp::sourceCpp("functions/curie_weiss_v1.cpp")
+
+# PT_a_IIT_sim(int p,int startsim,int endsim,
+# int total_swaps,int sample_inter_swap,int burn_in,
+# vec temp, const int bal_func,const std::string& filename,
+# int num_states_visited,const std::vector<int>& starting_coord,
+# double decreasing_constant,std::string reduc_model,
+# double theta, int num_modes, int temps_rf,
+# bool first_replica, int matrix_id, bool check_dist_modes)
+
+total_swap <- 100
+interswap <- 200
+burnin <- 10000
+temp_vec <- c(1,0.981195408183,0.963104956045,0.945578446875,0.928775168053
+              ,0.912532105543,0.896802382187,0.881529182473,0.866893492128
+              ,0.852713741785,0.838912898184,0.825562902926,0.81263523053
+              ,0.800088051229,0.787958695561,0.776184107569,0.764773478373
+              ,0.753692235039,0.742921957855,0.732549418985,0.722620688493
+              ,0.713029119095,0.703569262968,0.693677106228,0.682302147177
+              ,0.66728766332,0.644222165826,0.60103928489,0.509378879989,0.3)
+bal_func <- 2
+temps_rf <- 2
+current_time <- Sys.time()
+check <- PT_a_IIT_sim(2000,1,1,
+                      total_swap,interswap,burnin,
+                      temp_vec,bal_func,"",
+                      0,c(1),1,"",
+                      0,0,temps_rf,
+                      FALSE,0,FALSE)
+Sys.time()-current_time
+
+
