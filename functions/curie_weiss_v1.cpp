@@ -979,10 +979,12 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
   // uvec check_mode_visit(num_modes);//Vector to break the loop when temp1 visits the mode
   
   //This is only for 1 simulation
-  int number_measurements=5;//50000;//5;
+  int number_measurements=50000;//5;
   int total_iter=total_replica_iterations+burn_in;
   arma::vec iter_to_measure=measurement_iterations(total_iter,number_measurements);
-  
+  if(number_measurements>total_iter){number_measurements=total_iter;}
+  // Rcpp::Rcout << "iter_to_measure.\n" <<iter_to_measure.t()<< std::endl;
+  // Rcpp::Rcout << "total_iter.\n" <<total_iter<< std::endl;
   arma::mat measured_weight_modes(number_measurements,4);
   arma::vec time_weight_modes(number_measurements);
   arma::vec current_weight_modes(4,fill::zeros);
