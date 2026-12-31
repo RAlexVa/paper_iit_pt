@@ -446,6 +446,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   arma::vec time_weight_modes(number_measurements);
   arma::vec current_weight_modes(4,fill::zeros);
   
+  arma::vec Ma(T, arma::fill::zeros);
+  arma::vec Mb(T, arma::fill::zeros);
   
   std::vector<double> time_taken(total_sim); // vector to store the seconds each process took
   //// Start the loop for all simulations
@@ -471,8 +473,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
     initialX=clone(X);
     //Initialize Ma and Mb for all the initial states
     
-    arma::vec Ma(T, arma::fill::zeros);
-    arma::vec Mb(T, arma::fill::zeros);
+    
     
     for (int r = 0; r < T; r++) {
       
@@ -894,6 +895,8 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
   ret["iter_to_measure"]=iter_to_measure;
   ret["measured_weight_modes"]=measured_weight_modes;
   ret["time_weight_modes"]=time_weight_modes;
+  ret["final_Ma"]=Ma;
+  ret["final_Mb"]=Mb;
   // ret[""]=;
   
   
@@ -1021,7 +1024,8 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
   
   
   List single_step_output;
-  
+  arma::vec Ma(T, arma::fill::zeros);
+  arma::vec Mb(T, arma::fill::zeros);
   //// Start the loop for all simulations
   for(int s=0;s<total_sim;s++){
     if(s>0){
@@ -1042,8 +1046,7 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
     initialX=clone(X);
     //Initialize Ma and Mb for all the initial states
     
-    arma::vec Ma(T, arma::fill::zeros);
-    arma::vec Mb(T, arma::fill::zeros);
+    
     
     for (int r = 0; r < T; r++) {
       
@@ -1521,6 +1524,8 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
   ret["max_bounds"]=max_log_bound_vector;
   ret["final_bounds"]=log_bound_vector;
   ret["final_swap"]=final_swap;
+  ret["final_Ma"]=Ma;
+  ret["final_Mb"]=Mb;
   return ret;
 }
 
