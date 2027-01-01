@@ -467,7 +467,7 @@ List PT_IIT_sim(int p,int startsim,int endsim, int numiter, int iterswap,int bur
     // double ppm=randu();
     arma::Mat<double> inter_mat(p,T);
     //Initialize random state
-    inter_mat=initializeRandom(p,T,0.4);
+    inter_mat=initializeRandom(p,T,0.5);
     //p rows is the dimension of the space, T columns is the number of temperatures or replicas, 0.4 is the proportion of 1s
     X=Rcpp::wrap(inter_mat);
     initialX=clone(X);
@@ -1041,7 +1041,7 @@ List PT_a_IIT_sim(int p,int startsim,int endsim, int total_swaps,int sample_inte
     // double ppm=randu();
     arma::Mat<double> inter_mat(p,T);
     // inter_mat=initializeRandom(p,T,ppm);//Randomly initialize the state of each replica.
-    inter_mat=initializeRandom(p,T,0.4);
+    inter_mat=initializeRandom(p,T,0.5);
     X=Rcpp::wrap(inter_mat);
     initialX=clone(X);
     //Initialize Ma and Mb for all the initial states
